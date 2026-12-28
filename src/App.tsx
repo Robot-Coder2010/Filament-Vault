@@ -95,6 +95,41 @@ const PAGE_RANK: Record<PageView, number> = {
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vault-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--vault-canvas)]';
 
+declare global {
+  interface Window {
+    PrinterBridge?: {
+      getJson?: (url: string) => string;
+    };
+  }
+}
+
+async function readPrinterJson(url: string): Promise<{ ok: boolean; payload?: unknown }> {
+  if (window.PrinterBridge?.getJson) {
+    const result = window.PrinterBridge.getJson(url);
+    if (result.startsWith('__HTTP_STATUS:')) {
+      const newline = result.indexOf('\n');
+      const status = Number(result.slice('__HTTP_STATUS:'.length, newline < 0 ? undefined : newline));
+      const body = newline >= 0 ? result.slice(newline + 1) : '';
+      if (status >= 200 && status < 300) {
+        try {
+          return { ok: true, payload: JSON.parse(body) };
+        } catch {
+          return { ok: false };
+        }
+      }
+    }
+    return { ok: false };
+  }
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    return response.ok
+      ? { ok: true, payload: await response.json() }
+      : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [palette, setPalette] = useState<ColorPalette>(() => loadSavedPalette());
@@ -244,18 +279,22 @@ export default function App() {
           const controller = new AbortController();
           const timeoutId = window.setTimeout(() => controller.abort(), 650);
           try {
-            const response = await fetch(`http://${candidate}:${printerConfig.port || '7125'}/printer/info`, {
-              signal: controller.signal,
-              headers: { Accept: 'application/json' },
-            });
-            if (response.ok) {
-              const payload = await response.json();
+            for (const probePort of [printerConfig.port || '7125', '80']) {
+              const result = await readPrinterJson(`http://${candidate}:${probePort}/printer/info`);
+              if (!result.ok) continue;
+              const payload = result.payload;
               const text = JSON.stringify(payload).toLowerCase();
-              if (/neptune.{0,20}4.{0,12}max/.test(text) || /n4.{0,4}max/.test(text)) {
+              if (
+                /neptune.{0,20}4.{0,12}max/.test(text) ||
+                /n4.{0,4}max/.test(text) ||
+                text.includes('klipper') ||
+                text.includes('moonraker')
+              ) {
                 stopped = true;
                 setPrinterConfig((prev) => ({
                   ...prev,
                   ipAddress: candidate,
+                  port: probePort,
                   lastSavedAt: new Date().toISOString(),
                 }));
                 showToast(`Printer found at ${candidate}.`);
@@ -281,10 +320,7 @@ export default function App() {
 
     const poll = async () => {
       try {
-        await fetch(pollUrl, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-        });
+        await readPrinterJson(pollUrl);
       } catch {
         const now = Date.now();
         if (now - lastDiscoveryAt >= 60000) {

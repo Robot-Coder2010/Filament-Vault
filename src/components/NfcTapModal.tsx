@@ -116,6 +116,14 @@ export function NfcTapModal({
     setWriteStatus('idle');
     setWriteErrorMsg('');
 
+    if (window.NativeNfcBridge?.isNfcAvailable && !window.NativeNfcBridge.isNfcAvailable()) {
+      setScanMessage('This device does not have NFC hardware');
+    } else if (window.NativeNfcBridge?.isNfcEnabled && !window.NativeNfcBridge.isNfcEnabled()) {
+      setScanMessage('Turn on NFC in Android settings to scan tags');
+    } else {
+      window.NativeNfcBridge?.startNfcScanning?.();
+    }
+
     // Native Android NFC event handler
     const handleNativeNfc = (e: Event) => {
       const customEvent = e as CustomEvent<{ uid: string; payload?: string }>;
@@ -192,6 +200,7 @@ export function NfcTapModal({
       if (window.NativeNfcBridge?.clearPendingWritePayload) {
         window.NativeNfcBridge.clearPendingWritePayload();
       }
+      window.NativeNfcBridge?.stopNfcScanning?.();
     };
   }, [open]);
 
@@ -782,6 +791,10 @@ declare global {
     NativeNfcBridge?: {
       setPendingWritePayload?: (payload: string) => void;
       clearPendingWritePayload?: () => void;
+      isNfcAvailable?: () => boolean;
+      isNfcEnabled?: () => boolean;
+      startNfcScanning?: () => void;
+      stopNfcScanning?: () => void;
     };
   }
 }

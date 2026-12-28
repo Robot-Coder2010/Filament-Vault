@@ -237,6 +237,15 @@ export function AddSpoolModal({
 
     let controller: AbortController | null = null;
     window.addEventListener('nativeNfcScanned', handleNativeScan);
+    if (window.NativeNfcBridge?.isNfcAvailable && !window.NativeNfcBridge.isNfcAvailable()) {
+      setNfcMessage('This device does not have NFC hardware.');
+      setNfcScanning(false);
+    } else if (window.NativeNfcBridge?.isNfcEnabled && !window.NativeNfcBridge.isNfcEnabled()) {
+      setNfcMessage('Turn on NFC in Android settings, then try again.');
+      setNfcScanning(false);
+    } else {
+      window.NativeNfcBridge?.startNfcScanning?.();
+    }
     if ('NDEFReader' in window) {
       try {
         controller = new AbortController();
@@ -265,6 +274,7 @@ export function AddSpoolModal({
     return () => {
       window.removeEventListener('nativeNfcScanned', handleNativeScan);
       controller?.abort();
+      window.NativeNfcBridge?.stopNfcScanning?.();
     };
   }, [open, nfcScanning, spools, uidBindings]);
 

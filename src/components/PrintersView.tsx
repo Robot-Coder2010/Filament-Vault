@@ -83,6 +83,45 @@ function isNeptune4MaxIdentity(payload: unknown): boolean {
   );
 }
 
+declare global {
+  interface Window {
+    PrinterBridge?: {
+      getJson?: (url: string) => string;
+    };
+  }
+}
+
+async function readPrinterJson(url: string): Promise<{ ok: boolean; status: number; payload?: unknown; error?: string }> {
+  if (window.PrinterBridge?.getJson) {
+    const result = window.PrinterBridge.getJson(url);
+    if (result.startsWith('__NETWORK_ERROR:')) {
+      return { ok: false, status: 0, error: result.slice('__NETWORK_ERROR:'.length) };
+    }
+    if (result.startsWith('__HTTP_STATUS:')) {
+      const newline = result.indexOf('\n');
+      const status = Number(result.slice('__HTTP_STATUS:'.length, newline < 0 ? undefined : newline));
+      const body = newline >= 0 ? result.slice(newline + 1) : '';
+      try {
+        return { ok: status >= 200 && status < 300, status, payload: JSON.parse(body) };
+      } catch {
+        return { ok: false, status, error: 'Printer returned non-JSON data.' };
+      }
+    }
+  }
+
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!response.ok) return { ok: false, status: response.status, error: `HTTP ${response.status}` };
+    return { ok: true, status: response.status, payload: await response.json() };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      error: error instanceof Error ? error.message : 'Network request failed',
+    };
+  }
+}
+
 export function PrintersView({
   config,
   spools,
@@ -192,13 +231,10 @@ export function PrintersView({
     let cancelled = false;
     const poll = async () => {
       try {
-        const response = await fetch(fullPollingUrl, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-        });
-        if (!response.ok || cancelled) return;
+        const result = await readPrinterJson(fullPollingUrl);
+        if (!result.ok || cancelled) throw new Error(result.error || `HTTP ${result.status}`);
 
-        const payload = (await response.json()) as {
+        const payload = result.payload as {
           result?: {
             status?: {
               print_stats?: {
@@ -274,26 +310,29 @@ export function PrintersView({
 
     setConnection({ status: 'testing' });
 
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 3500);
-
     try {
-      const response = await fetch(fullInfoUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
+      const endpoints = port.trim() === '80'
+        ? [`${baseUrl?.replace(/:80$/, '')}/printer/info`, `${baseUrl?.replace(/:80$/, '')}/server/info`]
+        : [fullInfoUrl, `${baseUrl}/server/info`];
+      let connected: { ok: boolean; status: number; payload?: unknown; error?: string } | null = null;
+      for (const endpoint of endpoints) {
+        if (!endpoint) continue;
+        connected = await readPrinterJson(endpoint);
+        if (connected.ok) break;
+      }
 
-      if (!response.ok) {
+      if (!connected?.ok) {
         setConnection({
           status: 'error',
-          reason: 'http',
-          message: `Reached ${fullInfoUrl}, but Moonraker returned HTTP ${response.status}.`,
+          reason: connected?.status ? 'http' : 'network',
+          message: connected?.status
+            ? `Moonraker returned HTTP ${connected.status} for ${fullInfoUrl}.`
+            : `Could not reach ${fullInfoUrl}. ${connected?.error ?? 'Check that the printer and phone are on the same Wi-Fi network.'}`,
         });
         return;
       }
 
-      const payload = (await response.json()) as {
+      const payload = connected.payload as {
         result?: { hostname?: string; state?: string };
       };
 
@@ -303,18 +342,12 @@ export function PrintersView({
         hostname: payload?.result?.hostname,
         klipperState: payload?.result?.state,
       });
-    } catch {
-      const isHttpsPage =
-        typeof window !== 'undefined' && window.location.protocol === 'https:';
+    } catch (error) {
       setConnection({
         status: 'error',
         reason: 'network',
-        message: isHttpsPage
-          ? `Could not reach ${fullInfoUrl} from this HTTPS preview. Browsers block plain HTTP requests to local LAN addresses.`
-          : `Could not reach ${fullInfoUrl}. Verify the printer is on, connected to the same network, and allows CORS.`,
+        message: `Could not reach ${fullInfoUrl}. ${error instanceof Error ? error.message : 'Check the local network connection.'}`,
       });
-    } finally {
-      window.clearTimeout(timeoutId);
     }
   };
 
@@ -339,20 +372,28 @@ export function PrintersView({
         const candidate = candidates.shift();
         if (!candidate) return;
 
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 700);
         try {
-          const response = await fetch(`http://${candidate}:7125/printer/info`, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-          });
-          if (response.ok) {
-            const printerInfo = await response.json();
-            if (isNeptune4MaxIdentity(printerInfo)) {
+          const ports = ['7125', '80'];
+          let printerInfo: Awaited<ReturnType<typeof readPrinterJson>> | null = null;
+          let foundPort = '7125';
+          for (const probePort of ports) {
+            printerInfo = await readPrinterJson(`http://${candidate}:${probePort}/printer/info`);
+            if (printerInfo.ok) {
+              foundPort = probePort;
+              break;
+            }
+          }
+          if (printerInfo?.ok) {
+            const payloadText = JSON.stringify(printerInfo.payload).toLowerCase();
+            if (
+              isNeptune4MaxIdentity(printerInfo.payload) ||
+              payloadText.includes('klipper') ||
+              payloadText.includes('moonraker')
+            ) {
               foundAddress = candidate;
               stopped = true;
               setIpAddress(candidate);
+              setPort(foundPort);
               setDirty(true);
               setConnection({ status: 'idle' });
               setScanState({ status: 'found', ipAddress: candidate });
@@ -361,16 +402,14 @@ export function PrintersView({
           }
         } catch {
           // Ignore unreachable addresses and continue scanning.
-        } finally {
-          window.clearTimeout(timeoutId);
+        }
+        if (!stopped) {
           checked += 1;
-          if (!stopped) {
-            setScanState({
-              status: 'scanning',
-              checked,
-              total: candidates.length + checked,
-            });
-          }
+          setScanState({
+            status: 'scanning',
+            checked,
+            total: candidates.length + checked,
+          });
         }
       }
     };
