@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  Nfc,
   Plus,
   X,
 } from 'lucide-react';
@@ -123,6 +124,7 @@ export default function App() {
   const [prefillDraft, setPrefillDraft] = useState<DraftSpoolPrefill | null>(null);
   const [logPrintOpen, setLogPrintOpen] = useState(false);
   const [nfcOpen, setNfcOpen] = useState(false);
+  const [nfcMode, setNfcMode] = useState<'tool' | 'find'>('tool');
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -721,7 +723,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 sm:px-6 sm:pt-8">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-[calc(env(safe-area-inset-top)+32px)] sm:px-6 sm:pt-[calc(env(safe-area-inset-top)+40px)]">
         <div key={currentView} className={slideAnimationClass}>
           {currentView === 'inventory' ? (
             <div className="pb-44">
@@ -977,7 +979,10 @@ export default function App() {
                 setLowStockThreshold(val);
                 showToast(`Low-stock threshold set to ${val}g.`);
               }}
-              onOpenNfc={() => setNfcOpen(true)}
+              onOpenNfc={() => {
+                setNfcMode('tool');
+                setNfcOpen(true);
+              }}
               onExportJson={handleExportJson}
               onClearVaultData={handleClearVaultData}
             />
@@ -1008,6 +1013,18 @@ export default function App() {
           >
             <Plus className="h-4 w-4" strokeWidth={2.5} />
             <span>Log print</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNfcMode('find');
+              setNfcOpen(true);
+            }}
+            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--vault-fab-top)] px-4 text-sm font-semibold text-[var(--vault-fab-top-ink)] shadow-md transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+          >
+            <Nfc className="h-4 w-4" strokeWidth={2.5} />
+            <span>Find spool</span>
           </button>
 
           <button
@@ -1058,6 +1075,7 @@ export default function App() {
 
       <NfcTapModal
         open={nfcOpen}
+        mode={nfcMode}
         locations={locations}
         brands={brands}
         materials={materials}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Edit3,
@@ -27,6 +28,7 @@ type NfcTab = 'scan' | 'write' | 'bind';
 
 interface NfcTapModalProps {
   open: boolean;
+  mode?: 'tool' | 'find';
   locations: string[];
   brands: string[];
   materials: string[];
@@ -63,6 +65,7 @@ const FOCUS_RING =
 
 export function NfcTapModal({
   open,
+  mode = 'tool',
   locations,
   brands,
   materials,
@@ -76,6 +79,11 @@ export function NfcTapModal({
   const [scannedUid, setScannedUid] = useState<string | null>(null);
   const [scannedPayload, setScannedPayload] = useState<string | null>(null);
   const [scanMessage, setScanMessage] = useState<string>('Ready to scan NFC tags');
+  const [finderResult, setFinderResult] = useState<
+    | { status: 'waiting' }
+    | { status: 'known'; uid: string; spool: Spool }
+    | { status: 'unknown'; uid: string }
+  >({ status: 'waiting' });
 
   // Form state for binding a UID
   const [brand, setBrand] = useState(brands[0] ?? 'Generic');
@@ -104,6 +112,7 @@ export function NfcTapModal({
     setScannedUid(null);
     setScannedPayload(null);
     setScanMessage('Bring an NFC tag near the back of your device');
+    setFinderResult({ status: 'waiting' });
     setWriteStatus('idle');
     setWriteErrorMsg('');
 
@@ -200,6 +209,81 @@ export function NfcTapModal({
   const processScannedTag = (uid: string, rawPayload?: string | null) => {
     setScannedUid(uid);
     setScannedPayload(rawPayload || null);
+
+    if (mode === 'find') {
+      let payloadSpool: Spool | null = null;
+      if (rawPayload) {
+        try {
+          const parsed = JSON.parse(rawPayload);
+          if (parsed && typeof parsed === 'object' && parsed.brand && parsed.material) {
+            payloadSpool = {
+              id: 'nfc-preview',
+              brand: String(parsed.brand),
+              material: String(parsed.material),
+              materialCategory: (parsed.materialCategory as MaterialCategory) || inferMaterialCategory(String(parsed.material)),
+              colorName: parsed.colorName ? String(parsed.colorName) : 'Custom Color',
+              colorHex: parsed.colorHex ? String(parsed.colorHex) : '#33658A',
+              finish: (parsed.finish as FilamentFinish) || 'basic',
+              weightGrams: Number(parsed.weightGrams) || 1000,
+              capacityGrams: Number(parsed.capacityGrams) || 1000,
+              location: locations[0] ?? 'Shelf',
+              nozzleTempC: Number(parsed.nozzleTempC) || 210,
+              bedTempC: Number(parsed.bedTempC) || 60,
+              onWishlist: false,
+              claimedBy: null,
+              claimedAt: null,
+              rfidUid: uid,
+              tagSource: 'manual',
+              updatedAt: new Date().toISOString(),
+            };
+          }
+        } catch {
+          // Non-JSON tags are resolved by UID below.
+        }
+      }
+
+      const spoolByUid = spools.find((spool) =>
+        spool.rfidUid?.toUpperCase() === uid.toUpperCase(),
+      );
+      const existingBinding = uidBindings.find(
+        (binding) => binding.uid.toUpperCase() === uid.toUpperCase(),
+      );
+      const boundSpool = existingBinding
+        ? spools.find((spool) => spool.id === existingBinding.spoolId)
+        : null;
+      const boundBindingSpool: Spool | null = existingBinding
+        ? {
+            id: existingBinding.spoolId,
+            brand: existingBinding.brand,
+            material: existingBinding.material,
+            materialCategory: inferMaterialCategory(existingBinding.material),
+            colorName: existingBinding.colorName,
+            colorHex: existingBinding.colorHex,
+            finish: 'basic',
+            weightGrams: 1000,
+            capacityGrams: 1000,
+            location: locations[0] ?? 'Shelf',
+            nozzleTempC: 210,
+            bedTempC: 60,
+            onWishlist: false,
+            claimedBy: null,
+            claimedAt: null,
+            rfidUid: uid,
+            tagSource: 'manual',
+            updatedAt: existingBinding.boundAt,
+          }
+        : null;
+      const knownSpool = spoolByUid || boundSpool || payloadSpool || boundBindingSpool;
+
+      if (knownSpool) {
+        setFinderResult({ status: 'known', uid, spool: knownSpool });
+        setScanMessage('Filament identified');
+      } else {
+        setFinderResult({ status: 'unknown', uid });
+        setScanMessage('Unknown spool');
+      }
+      return;
+    }
 
     // Check if rawPayload contains valid JSON spool prefill
     if (rawPayload) {
@@ -300,6 +384,28 @@ export function NfcTapModal({
     }
   };
 
+  const handleSetupUnknownTag = () => {
+    if (finderResult.status !== 'unknown') return;
+    onClose();
+    onOpenPrefill({
+      brand: brands[0] ?? 'Generic',
+      material: materials[0] ?? 'PLA Basic',
+      materialCategory: inferMaterialCategory(materials[0] ?? 'PLA Basic'),
+      colorName: 'Custom Color',
+      colorHex: '#33658A',
+      finish: 'basic',
+      weightGrams: 1000,
+      capacityGrams: 1000,
+      location: locations[0] ?? 'Shelf',
+      nozzleTempC: 220,
+      bedTempC: 55,
+      rfidUid: finderResult.uid,
+      tagSource: 'manual',
+      bannerTitle: `NFC Tag Read (${finderResult.uid})`,
+      bannerSubtitle: 'Unknown spool - set up this filament',
+    });
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--vault-backdrop)] animate-fade-in sm:items-center sm:p-4"
@@ -326,7 +432,11 @@ export function NfcTapModal({
             )}
             <Nfc className="h-5 w-5 text-[var(--vault-accent)]" />
             <h2 id="nfc-modal-title" className="text-base font-semibold tracking-tight text-[var(--vault-band-ink)]">
-              {activeTab === 'bind' ? 'Bind Scanned NFC Tag' : 'NFC Tag Tool'}
+              {mode === 'find'
+                ? 'Find Spool'
+                : activeTab === 'bind'
+                  ? 'Bind Scanned NFC Tag'
+                  : 'NFC Tag Tool'}
             </h2>
           </div>
           <button
@@ -340,7 +450,7 @@ export function NfcTapModal({
         </div>
 
         {/* Tab Navigation */}
-        {activeTab !== 'bind' && (
+        {mode === 'tool' && activeTab !== 'bind' && (
           <div className="flex border-b border-[var(--vault-border)] bg-[var(--vault-subtle)] p-1">
             <button
               type="button"
@@ -385,6 +495,53 @@ export function NfcTapModal({
             <p className="mt-1 text-xs text-[var(--vault-secondary)]">
               Hold an NFC tag or RFID filament spool against the back of your phone.
             </p>
+
+            {mode === 'find' && finderResult.status === 'known' && (
+              <div className="mt-5 w-full rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-left">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-[var(--vault-ink)]">
+                      {finderResult.spool.brand} {finderResult.spool.material}
+                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--vault-secondary)]">
+                      {finderResult.spool.colorName} · {finderResult.spool.weightGrams}g remaining
+                    </p>
+                    <p className="mt-2 font-mono text-[10px] text-[var(--vault-muted)]">
+                      UID {finderResult.uid}
+                    </p>
+                  </div>
+                  <span
+                    className="h-5 w-5 shrink-0 rounded-full border border-white/40"
+                    style={{ backgroundColor: finderResult.spool.colorHex }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {mode === 'find' && finderResult.status === 'unknown' && (
+              <div className="mt-5 w-full rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-left">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-[var(--vault-ink)]">Unknown spool</p>
+                    <p className="mt-0.5 text-xs text-[var(--vault-secondary)]">
+                      This NFC tag is not linked to a spool in your vault.
+                    </p>
+                    <p className="mt-2 font-mono text-[10px] text-[var(--vault-muted)]">
+                      UID {finderResult.uid}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSetupUnknownTag}
+                      className={`mt-3 flex h-9 w-full items-center justify-center rounded-lg bg-[var(--vault-accent)] px-3 text-xs font-semibold text-[var(--vault-accent-ink)] ${FOCUS_RING}`}
+                    >
+                      Set up this spool
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="mt-6 flex w-full flex-col gap-2 border-t border-[var(--vault-border)] pt-4">
               <button

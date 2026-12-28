@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Download,
   Moon,
+  Nfc,
   Plus,
   RotateCcw,
   Share2,
@@ -119,9 +120,9 @@ export function AccountView({
   };
 
   return (
-    <div className="mx-auto max-w-3xl pb-32">
+    <div className="mx-auto max-w-4xl pb-32">
       {/* Compact Profile Bar (single user, no email or local storage note) */}
-      <section className="flex items-center justify-between gap-3 rounded-xl border-b-2 border-[var(--vault-highlight)] bg-[var(--vault-band-alt)] px-4 py-3 text-[var(--vault-band-alt-ink)] sm:px-5">
+      <section className="flex items-center justify-between gap-4 rounded-xl border-b-2 border-[var(--vault-highlight)] bg-[var(--vault-band-alt)] px-5 py-4 text-[var(--vault-band-alt-ink)] sm:px-6">
         {editingProfile ? (
           <form onSubmit={handleSaveProfile} className="flex w-full items-center gap-2">
             <label htmlFor="profile-display-name" className="sr-only">
@@ -175,7 +176,7 @@ export function AccountView({
       {/* Primary Focal Section: Gift Wishlist Color Band */}
       <section
         aria-labelledby="wishlist-hub-title"
-        className="mt-4 rounded-xl border-b-4 border-[var(--vault-mist)] bg-[var(--vault-band)] px-5 py-6 text-[var(--vault-band-ink)] sm:px-6"
+        className="mt-6 rounded-xl border-b-4 border-[var(--vault-mist)] bg-[var(--vault-band)] px-5 py-7 text-[var(--vault-band-ink)] sm:px-6"
       >
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
@@ -258,84 +259,92 @@ export function AccountView({
         </div>
       </section>
 
-      {/* Flat Hairline-Divided Preferences List */}
-      <section aria-label="Preferences" className="divide-y divide-[var(--vault-border)]">
-        {/* Live 5-Color Scheme Editor (single source of truth) */}
-        <PaletteEditor
-          palette={palette}
-          onChangePalette={onChangePalette}
-          onCopyPalette={onCopyPalette}
-        />
-
-        {/* Theme */}
-        <div className="flex min-h-[60px] items-center justify-between gap-4 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--vault-ink)]">Dark mode</p>
-            <p className="text-xs text-[var(--vault-secondary)]">
-              {isDark ? 'Dark palette surfaces enabled' : 'Light palette surfaces enabled'}
-            </p>
+      {/* Clearly separated appearance, inventory, and data settings */}
+      <section aria-label="Preferences" className="mt-6 space-y-5">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,.55fr)]">
+          <div className="rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] px-5">
+            <PaletteEditor
+              palette={palette}
+              onChangePalette={onChangePalette}
+              onCopyPalette={onCopyPalette}
+            />
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={isDark}
-            aria-label="Toggle dark mode"
-            onClick={onToggleTheme}
-            className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${FOCUS_RING} ${
-              isDark
-                ? 'border-[var(--vault-highlight)] bg-[var(--vault-highlight)] text-[var(--vault-highlight-ink)] hover:bg-[var(--vault-highlight-hover)]'
-                : 'border-[var(--vault-border-strong)] bg-[var(--vault-filter-bg)] text-[var(--vault-filter-ink)] hover:opacity-90'
-            }`}
-          >
-            {isDark ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-            <span>{isDark ? 'On' : 'Off'}</span>
-          </button>
-        </div>
 
-        {/* Low-stock threshold */}
-        <div className="flex min-h-[60px] items-center justify-between gap-4 py-4">
-          <div className="min-w-0">
-            <label
-              htmlFor="threshold-select"
-              className="block text-sm font-medium text-[var(--vault-ink)]"
+          <div className="rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] p-5">
+            <h2 className="text-sm font-semibold text-[var(--vault-ink)]">App controls</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--vault-secondary)]">
+              Display and inventory behavior.
+            </p>
+
+            <div className="mt-4 flex items-center justify-between gap-4 border-t border-[var(--vault-border)] pt-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[var(--vault-ink)]">Dark mode</p>
+                <p className="mt-0.5 text-xs text-[var(--vault-secondary)]">
+                  {isDark ? 'Dark surfaces' : 'Light surfaces'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isDark}
+                aria-label="Toggle dark mode"
+                onClick={onToggleTheme}
+                className={`inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors ${FOCUS_RING} ${
+                  isDark
+                    ? 'border-[var(--vault-highlight)] bg-[var(--vault-highlight)] text-[var(--vault-highlight-ink)] hover:bg-[var(--vault-highlight-hover)]'
+                    : 'border-[var(--vault-border-strong)] bg-[var(--vault-filter-bg)] text-[var(--vault-filter-ink)] hover:opacity-90'
+                }`}
+              >
+                {isDark ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                <span>{isDark ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+
+            <div className="mt-4 border-t border-[var(--vault-border)] pt-4">
+              <label
+                htmlFor="threshold-select"
+                className="block text-sm font-medium text-[var(--vault-ink)]"
+              >
+                Low-stock threshold
+              </label>
+              <p className="mt-0.5 text-xs text-[var(--vault-secondary)]">
+                Spools below this weight appear under Running Low.
+              </p>
+              <select
+                id="threshold-select"
+                value={lowStockThreshold}
+                onChange={(e) => onChangeLowStockThreshold(Number(e.target.value))}
+                className={`mt-2 h-10 w-full rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-subtle)] px-3 font-mono text-xs font-medium tabular-nums text-[var(--vault-ink)] ${FOCUS_RING}`}
+              >
+                {[100, 150, 200, 250, 300, 400].map((val) => (
+                  <option key={val} value={val}>
+                    &lt; {val}g
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenNfc}
+              className={`mt-4 flex min-h-[64px] w-full items-center justify-between gap-3 rounded-lg border border-[var(--vault-border)] bg-[var(--vault-subtle)] px-3 text-left transition-colors hover:border-[var(--vault-accent-border)] ${FOCUS_RING}`}
             >
-              Low-stock threshold
-            </label>
-            <p className="text-xs text-[var(--vault-secondary)]">
-              Spools below this weight appear under Running Low.
-            </p>
+              <div className="flex min-w-0 items-start gap-2.5">
+                <Nfc className="mt-0.5 h-4 w-4 shrink-0 text-[var(--vault-accent)]" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[var(--vault-ink)]">NFC tools</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[var(--vault-secondary)]">
+                    Scan or write spool tags.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--vault-muted)]" />
+            </button>
           </div>
-          <select
-            id="threshold-select"
-            value={lowStockThreshold}
-            onChange={(e) => onChangeLowStockThreshold(Number(e.target.value))}
-            className={`h-10 shrink-0 rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] px-3 font-mono text-xs font-medium tabular-nums text-[var(--vault-ink)] ${FOCUS_RING}`}
-          >
-            {[100, 150, 200, 250, 300, 400].map((val) => (
-              <option key={val} value={val}>
-                &lt; {val}g
-              </option>
-            ))}
-          </select>
         </div>
-
-        {/* NFC Tools */}
-        <button
-          type="button"
-          onClick={onOpenNfc}
-          className={`flex min-h-[60px] w-full items-center justify-between gap-4 py-4 text-left transition-colors hover:text-[var(--vault-accent)] ${FOCUS_RING}`}
-        >
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--vault-ink)]">NFC Scanner &amp; Writer</p>
-            <p className="text-xs text-[var(--vault-secondary)]">
-              Scan physical NFC/RFID tags or write spool details to NFC tags.
-            </p>
-          </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--vault-muted)]" />
-        </button>
 
         {/* Storage Locations */}
-        <div className="py-5">
+        <div className="rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] p-5">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-sm font-medium text-[var(--vault-ink)]">Storage locations</h2>
             <span className="font-mono text-xs tabular-nums text-[var(--vault-muted)]">
@@ -384,8 +393,8 @@ export function AccountView({
         </div>
 
         {/* Brands & Materials */}
-        <div className="grid grid-cols-1 gap-6 py-5 sm:grid-cols-2">
-          <div>
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <div className="rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] p-5">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium text-[var(--vault-ink)]">Brands</h2>
               <span className="font-mono text-xs tabular-nums text-[var(--vault-muted)]">
@@ -413,7 +422,7 @@ export function AccountView({
             </p>
           </div>
 
-          <div>
+          <div className="rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] p-5">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium text-[var(--vault-ink)]">Materials</h2>
               <span className="font-mono text-xs tabular-nums text-[var(--vault-muted)]">
@@ -443,7 +452,7 @@ export function AccountView({
         </div>
 
         {/* Backup & Reset */}
-        <div className="py-5">
+        <div className="rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] p-5">
           <h2 className="text-sm font-medium text-[var(--vault-ink)]">Local data</h2>
           <p className="mt-0.5 text-xs text-[var(--vault-secondary)]">
             Download a JSON backup or clear your inventory data.
