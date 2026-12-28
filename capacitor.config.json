@@ -1,0 +1,13 @@
+{
+  "appId": "com.filamentvault.app",
+  "appName": "FilamentVault",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "backgroundColor": "#151F30",
+    "allowMixedContent": true
+  }
+}

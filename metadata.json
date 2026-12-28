@@ -1,0 +1,6 @@
+{
+  "name": "FilamentVault",
+  "description": "Mobile-first 3D printer filament inventory tracker, NFC/RFID tag simulator, and shareable gift wishlist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
