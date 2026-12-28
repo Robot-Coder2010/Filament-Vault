@@ -1,6 +1,5 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { PushNotifications } from '@capacitor/push-notifications';
 
 export interface NotificationStatus {
   enabled: boolean;
@@ -9,72 +8,64 @@ export interface NotificationStatus {
 }
 
 export async function enableNotifications(): Promise<NotificationStatus> {
-  if (!Capacitor.isNativePlatform()) {
-    if ('Notification' in window) {
-      const permission = await Notification.requestPermission();
+  try {
+    if (!Capacitor.isNativePlatform()) {
+      if ('Notification' in window) {
+        const permission = await Notification.requestPermission();
+        return {
+          enabled: permission === 'granted',
+          pushToken: null,
+          message: permission === 'granted'
+            ? 'Browser notifications enabled.'
+            : 'Notification permission was not granted.',
+        };
+      }
       return {
-        enabled: permission === 'granted',
+        enabled: false,
         pushToken: null,
-        message: permission === 'granted'
-          ? 'Browser notifications enabled.'
-          : 'Notification permission was not granted.',
+        message: 'Notifications are not supported by this browser.',
       };
     }
+
+    const localResult = await LocalNotifications.requestPermissions();
+
+    if (localResult.display !== 'granted') {
+      return {
+        enabled: false,
+        pushToken: null,
+        message: 'Notification permission was not granted.',
+      };
+    }
+
+    await LocalNotifications.createChannel({
+      id: 'filament-vault-alerts',
+      name: 'FilamentVault Alerts',
+      description: 'Low filament and print status alerts',
+      importance: 4,
+      visibility: 1,
+    });
+
+    // Remote push is intentionally not registered unless Firebase is configured.
+    // Local notifications must still work without google-services.json.
+    return {
+      enabled: true,
+      pushToken: null,
+      message: 'Local notifications enabled.',
+    };
+  } catch (error) {
     return {
       enabled: false,
       pushToken: null,
-      message: 'Notifications are not supported by this browser.',
+      message: error instanceof Error
+        ? `Notifications could not be enabled: ${error.message}`
+        : 'Notifications could not be enabled.',
     };
   }
-
-  const localResult = await LocalNotifications.requestPermissions();
-  const pushResult = await PushNotifications.requestPermissions();
-
-  if (localResult.display !== 'granted' || pushResult.receive !== 'granted') {
-    return {
-      enabled: false,
-      pushToken: null,
-      message: 'Notification permission was not granted.',
-    };
-  }
-
-  await LocalNotifications.createChannel({
-    id: 'filament-vault-alerts',
-    name: 'FilamentVault Alerts',
-    description: 'Low filament and print status alerts',
-    importance: 4,
-    visibility: 1,
-  });
-  await PushNotifications.register();
-
-  PushNotifications.removeAllListeners();
-  PushNotifications.addListener('registration', (token) => {
-    window.dispatchEvent(
-      new CustomEvent('filamentVaultPushRegistered', { detail: { token: token.value } }),
-    );
-  });
-  PushNotifications.addListener('registrationError', (error) => {
-    window.dispatchEvent(
-      new CustomEvent('filamentVaultPushError', { detail: { message: error.error } }),
-    );
-  });
-  PushNotifications.addListener('pushNotificationReceived', (notification) => {
-    window.dispatchEvent(
-      new CustomEvent('filamentVaultPushReceived', { detail: notification }),
-    );
-  });
-
-  return {
-    enabled: true,
-    pushToken: null,
-    message: 'Notifications enabled.',
-  };
 }
 
 export async function disableNotifications(): Promise<void> {
-  if (Capacitor.isNativePlatform()) {
-    await PushNotifications.removeAllListeners();
-  }
+  // Local notification permissions are managed by Android settings.
+  // No push plugin state needs cleanup without Firebase registration.
 }
 
 export async function sendLocalNotification(
@@ -89,15 +80,19 @@ export async function sendLocalNotification(
     return;
   }
 
-  await LocalNotifications.schedule({
-    notifications: [
-      {
-        id,
-        title,
-        body,
-        smallIcon: 'ic_launcher',
-        channelId: 'filament-vault-alerts',
-      },
-    ],
-  });
+  try {
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id,
+          title,
+          body,
+          smallIcon: 'ic_launcher',
+          channelId: 'filament-vault-alerts',
+        },
+      ],
+    });
+  } catch {
+    // Notification scheduling is optional and must never interrupt app state.
+  }
 }
