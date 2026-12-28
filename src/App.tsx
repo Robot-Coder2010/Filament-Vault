@@ -51,6 +51,8 @@ import {
   loadLocations,
   loadLowStockThreshold,
   loadMaterials,
+  loadNotificationsEnabled,
+  loadPushToken,
   loadPrinterConfig,
   loadPrintLogs,
   loadProfile,
@@ -61,6 +63,8 @@ import {
   saveLocations,
   saveLowStockThreshold,
   saveMaterials,
+  saveNotificationsEnabled,
+  savePushToken,
   savePrinterConfig,
   savePrintLogs,
   saveProfile,
@@ -69,6 +73,11 @@ import {
   saveUidBindings,
   type ThemeMode,
 } from './utils/storage';
+import {
+  disableNotifications,
+  enableNotifications,
+  sendLocalNotification,
+} from './utils/notifications';
 
 type PageView = NavTab | 'wishlist';
 type LocationFilter = 'All' | SpoolLocation;
@@ -106,6 +115,8 @@ export default function App() {
   const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => loadLowStockThreshold());
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(() => loadPrinterConfig());
   const [pendingPrintAlert, setPendingPrintAlert] = useState<PendingPrintAlert | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => loadNotificationsEnabled());
+  const [pushToken, setPushToken] = useState<string | null>(() => loadPushToken());
 
   const [currentView, setCurrentView] = useState<PageView>('inventory');
   const [slideDir, setSlideDir] = useState<'right' | 'left' | null>(null);
@@ -149,6 +160,45 @@ export default function App() {
   useEffect(() => { savePrinterConfig(printerConfig); }, [printerConfig]);
   useEffect(() => { saveProfile(profile); }, [profile]);
   useEffect(() => { saveLowStockThreshold(lowStockThreshold); }, [lowStockThreshold]);
+
+  useEffect(() => {
+    if (!notificationsEnabled) return;
+
+    const handlePushRegistered = (event: Event) => {
+      const customEvent = event as CustomEvent<{ token: string }>;
+      if (!customEvent.detail?.token) return;
+      setPushToken(customEvent.detail.token);
+      savePushToken(customEvent.detail.token);
+    };
+    const handlePushError = (event: Event) => {
+      const customEvent = event as CustomEvent<{ message?: string }>;
+      showToast(customEvent.detail?.message || 'Push notification registration failed.');
+    };
+
+    window.addEventListener('filamentVaultPushRegistered', handlePushRegistered);
+    window.addEventListener('filamentVaultPushError', handlePushError);
+    return () => {
+      window.removeEventListener('filamentVaultPushRegistered', handlePushRegistered);
+      window.removeEventListener('filamentVaultPushError', handlePushError);
+    };
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    if (!notificationsEnabled) return;
+    const lowStockSpools = spools.filter((spool) => isLowStock(spool, lowStockThreshold));
+    if (lowStockSpools.length === 0) return;
+
+    const ids = lowStockSpools.map((spool) => spool.id).sort().join('|');
+    const lastIds = window.sessionStorage.getItem('filamentvault-low-stock-notified');
+    if (lastIds === ids) return;
+    window.sessionStorage.setItem('filamentvault-low-stock-notified', ids);
+
+    void sendLocalNotification(
+      2001,
+      'Filament running low',
+      `${lowStockSpools.length} spool${lowStockSpools.length === 1 ? '' : 's'} are below ${lowStockThreshold}g.`,
+    );
+  }, [notificationsEnabled, spools, lowStockThreshold]);
 
   const navigateTo = (next: PageView) => {
     if (next === currentView) return;
@@ -246,6 +296,21 @@ export default function App() {
     showToast(`Saved settings for ${next.name}.`);
   };
 
+  const handleToggleNotifications = async () => {
+    if (notificationsEnabled) {
+      await disableNotifications();
+      setNotificationsEnabled(false);
+      saveNotificationsEnabled(false);
+      showToast('Notifications disabled.');
+      return;
+    }
+
+    const status = await enableNotifications();
+    setNotificationsEnabled(status.enabled);
+    saveNotificationsEnabled(status.enabled);
+    showToast(status.message);
+  };
+
   const handlePrintFinished = (spool: Spool, gramsUsed: number) => {
     handleConfirmLogPrint([{ spoolId: spool.id, gramsUsed }], `Print completion (${gramsUsed}g)`);
   };
@@ -259,6 +324,13 @@ export default function App() {
       gramsUsed,
       triggeredAt: new Date().toISOString(),
     });
+    if (notificationsEnabled) {
+      void sendLocalNotification(
+        2002,
+        `${printerConfig.name} print finished`,
+        `Used ${gramsUsed}g of ${spool.brand} ${spool.colorName}.`,
+      );
+    }
   };
 
   const handleConfirmPendingDeduction = () => {
@@ -953,6 +1025,8 @@ export default function App() {
               brands={brands}
               materials={materials}
               lowStockThreshold={lowStockThreshold}
+              notificationsEnabled={notificationsEnabled}
+              pushToken={pushToken}
               onUpdateProfile={(next) => {
                 setProfile(next);
                 showToast('Name saved.');
@@ -982,6 +1056,9 @@ export default function App() {
               onOpenNfc={() => {
                 setNfcMode('tool');
                 setNfcOpen(true);
+              }}
+              onToggleNotifications={() => {
+                void handleToggleNotifications();
               }}
               onExportJson={handleExportJson}
               onClearVaultData={handleClearVaultData}

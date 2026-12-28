@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Bell,
   ChevronRight,
   Download,
   Moon,
@@ -25,6 +26,8 @@ interface AccountViewProps {
   brands: string[];
   materials: string[];
   lowStockThreshold: number;
+  notificationsEnabled: boolean;
+  pushToken: string | null;
   onUpdateProfile: (next: UserProfile) => void;
   onToggleTheme: () => void;
   onChangePalette: (next: ColorPalette) => void;
@@ -37,6 +40,7 @@ interface AccountViewProps {
   onAddMaterial: (material: string) => void;
   onChangeLowStockThreshold: (grams: number) => void;
   onOpenNfc: () => void;
+  onToggleNotifications: () => void;
   onExportJson: () => void;
   onClearVaultData: () => void;
 }
@@ -56,6 +60,8 @@ export function AccountView({
   brands,
   materials,
   lowStockThreshold,
+  notificationsEnabled,
+  pushToken,
   onUpdateProfile,
   onToggleTheme,
   onChangePalette,
@@ -68,6 +74,7 @@ export function AccountView({
   onAddMaterial,
   onChangeLowStockThreshold,
   onOpenNfc,
+  onToggleNotifications,
   onExportJson,
   onClearVaultData,
 }: AccountViewProps) {
@@ -322,6 +329,36 @@ export function AccountView({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-4 border-t border-[var(--vault-border)] pt-4">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <Bell className="mt-0.5 h-4 w-4 shrink-0 text-[var(--vault-accent)]" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[var(--vault-ink)]">Notifications</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[var(--vault-secondary)]">
+                    {notificationsEnabled
+                      ? pushToken
+                        ? 'Alerts enabled and push registered'
+                        : 'Alerts enabled'
+                      : 'Low stock and print alerts'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={notificationsEnabled}
+                aria-label="Toggle notifications"
+                onClick={onToggleNotifications}
+                className={`inline-flex h-9 shrink-0 items-center rounded-lg border px-3 text-xs font-semibold transition-colors ${FOCUS_RING} ${
+                  notificationsEnabled
+                    ? 'border-[var(--vault-highlight)] bg-[var(--vault-highlight)] text-[var(--vault-highlight-ink)]'
+                    : 'border-[var(--vault-border-strong)] bg-[var(--vault-filter-bg)] text-[var(--vault-filter-ink)]'
+                }`}
+              >
+                {notificationsEnabled ? 'On' : 'Off'}
+              </button>
             </div>
 
             <button

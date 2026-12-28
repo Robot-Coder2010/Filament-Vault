@@ -106,12 +106,15 @@ export function PrintersView({
   const [dirty, setDirty] = useState(false);
   const previousPrintStateRef = useRef<string | null>(null);
   const liveCompletionHandledRef = useRef(false);
+  const lastAutoDiscoveryRef = useRef(0);
+  const [autoDiscover, setAutoDiscover] = useState(config.autoDiscover !== false);
 
   useEffect(() => {
     setIpAddress(config.ipAddress);
     setPort(config.port);
     setPollingEndpoint(config.pollingEndpoint);
     setLoadedSpoolId(config.loadedSpoolId ?? spools[0]?.id ?? '');
+    setAutoDiscover(config.autoDiscover !== false);
     setDirty(false);
   }, [config]);
 
@@ -125,6 +128,63 @@ export function PrintersView({
   const baseUrl = buildBaseUrl(ipAddress, port);
   const fullPollingUrl = baseUrl ? `${baseUrl}${normalizedEndpoint}` : null;
   const fullInfoUrl = baseUrl ? `${baseUrl}/printer/info` : null;
+
+  const discoverPrinterAddress = async (): Promise<string | null> => {
+    const prefixes = getSubnetPrefixes(ipAddress);
+    const candidates = [
+      ...new Set(
+        prefixes.flatMap((prefix) =>
+          Array.from({ length: 254 }, (_, index) => `${prefix}.${index + 1}`),
+        ),
+      ),
+    ];
+
+    const queue = [...candidates];
+    let foundAddress: string | null = null;
+    let stopped = false;
+    const worker = async () => {
+      while (!stopped) {
+        const candidate = queue.shift();
+        if (!candidate) return;
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 650);
+        try {
+          const response = await fetch(`http://${candidate}:${port || '7125'}/printer/info`, {
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+          });
+          if (response.ok) {
+            const payload = await response.json();
+            if (isNeptune4MaxIdentity(payload)) {
+              foundAddress = candidate;
+              stopped = true;
+              setIpAddress(candidate);
+              setDirty(true);
+              setConnection({ status: 'idle' });
+              setScanState({ status: 'found', ipAddress: candidate });
+              onSaveConfig({
+                ...config,
+                ipAddress: candidate,
+                port: port.trim() || '7125',
+                pollingEndpoint: normalizedEndpoint,
+                loadedSpoolId: resolvedSpool?.id ?? null,
+                autoDiscover,
+                lastSavedAt: new Date().toISOString(),
+              });
+              return;
+            }
+          }
+        } catch {
+          // Continue looking at the next address.
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: 24 }, () => worker()));
+    return foundAddress;
+  };
 
   useEffect(() => {
     if (!fullPollingUrl || !resolvedSpool) return;
@@ -170,7 +230,13 @@ export function PrintersView({
           liveCompletionHandledRef.current = false;
         }
       } catch {
-        // The next polling attempt will retry; do not replace connection state here.
+        if (autoDiscover) {
+          const now = Date.now();
+          if (now - lastAutoDiscoveryRef.current >= 60000) {
+            lastAutoDiscoveryRef.current = now;
+            void discoverPrinterAddress();
+          }
+        }
       }
     };
 
@@ -180,7 +246,7 @@ export function PrintersView({
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [fullPollingUrl, onPrintFinished, resolvedSpool?.id]);
+  }, [fullPollingUrl, onPrintFinished, resolvedSpool?.id, autoDiscover]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,6 +256,7 @@ export function PrintersView({
       port: port.trim() || '7125',
       pollingEndpoint: normalizedEndpoint || '/printer/objects/query?print_stats',
       loadedSpoolId: resolvedSpool?.id ?? null,
+      autoDiscover,
       lastSavedAt: new Date().toISOString(),
     });
     setDirty(false);
@@ -432,6 +499,32 @@ export function PrintersView({
                 No Neptune 4 Max identified after checking {scanState.checked} addresses.
               </span>
             )}
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-[var(--vault-border)] bg-[var(--vault-surface)] px-3.5 py-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--vault-ink)]">Find printer automatically</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-[var(--vault-secondary)]">
+                Rescan the local network if the printer IP address changes.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoDiscover}
+              aria-label="Toggle automatic printer discovery"
+              onClick={() => {
+                setAutoDiscover((prev) => !prev);
+                setDirty(true);
+              }}
+              className={`inline-flex h-9 shrink-0 items-center rounded-lg border px-3 text-xs font-semibold ${FOCUS_RING} ${
+                autoDiscover
+                  ? 'border-[var(--vault-highlight)] bg-[var(--vault-highlight)] text-[var(--vault-highlight-ink)]'
+                  : 'border-[var(--vault-border-strong)] bg-[var(--vault-filter-bg)] text-[var(--vault-filter-ink)]'
+              }`}
+            >
+              {autoDiscover ? 'On' : 'Off'}
+            </button>
           </div>
 
           <div>

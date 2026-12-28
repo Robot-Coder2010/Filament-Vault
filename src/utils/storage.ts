@@ -19,6 +19,8 @@ const LOCATIONS_KEY = 'filamentvault_locations_v1';
 const PRINTER_CONFIG_KEY = 'filamentvault_printer_v1';
 const PROFILE_KEY = 'filamentvault_profile_v1';
 const THRESHOLD_KEY = 'filamentvault_low_threshold_v1';
+const NOTIFICATIONS_KEY = 'filamentvault_notifications_v1';
+const PUSH_TOKEN_KEY = 'filamentvault_push_token_v1';
 // v2 key ensures Dark Mode is now the default even for existing preview sessions
 const THEME_KEY = 'filamentvault_theme_v2';
 
@@ -249,6 +251,38 @@ export function saveLowStockThreshold(grams: number): void {
   }
 }
 
+export function loadNotificationsEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(NOTIFICATIONS_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveNotificationsEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(NOTIFICATIONS_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadPushToken(): string | null {
+  try {
+    return window.localStorage.getItem(PUSH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function savePushToken(token: string): void {
+  try {
+    window.localStorage.setItem(PUSH_TOKEN_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function isLowStock(spool: Spool, threshold = LOW_STOCK_THRESHOLD_G): boolean {
   return spool.weightGrams < threshold;
 }
@@ -289,6 +323,7 @@ export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
   port: '7125',
   pollingEndpoint: '/printer/objects/query?print_stats',
   loadedSpoolId: INITIAL_SPOOLS[0]?.id ?? null,
+  autoDiscover: true,
 };
 
 export function loadPrinterConfig(): PrinterConfig {
@@ -308,6 +343,10 @@ export function loadPrinterConfig(): PrinterConfig {
           : DEFAULT_PRINTER_CONFIG.pollingEndpoint,
       loadedSpoolId:
         typeof parsed.loadedSpoolId === 'string' ? parsed.loadedSpoolId : DEFAULT_PRINTER_CONFIG.loadedSpoolId,
+      autoDiscover:
+        typeof parsed.autoDiscover === 'boolean'
+          ? parsed.autoDiscover
+          : DEFAULT_PRINTER_CONFIG.autoDiscover,
       lastSavedAt: typeof parsed.lastSavedAt === 'string' ? parsed.lastSavedAt : undefined,
     };
   } catch {

@@ -109,6 +109,7 @@ export interface PrinterConfig {
   port: string;
   pollingEndpoint: string;
   loadedSpoolId: string | null;
+  autoDiscover?: boolean;
   lastSavedAt?: string;
 }
 
