@@ -445,6 +445,80 @@ export function applyPaletteToDocument(palette: ColorPalette, mode: ThemeMode): 
   for (const [key, value] of Object.entries(vars)) {
     root.style.setProperty(key, value);
   }
+
+  const themeColor =
+    mode === 'dark'
+      ? vars['--vault-canvas']
+      : vars['--vault-band'];
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', themeColor);
+
+  let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!favicon) {
+    favicon = document.createElement('link');
+    favicon.rel = 'icon';
+    document.head.appendChild(favicon);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = palette.deep;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.beginPath();
+    ctx.arc(64, 64, 37, 0, Math.PI * 2);
+    ctx.fillStyle = palette.vivid;
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(64, 64, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(64, 46);
+    ctx.lineTo(64, 82);
+    ctx.moveTo(46, 64);
+    ctx.lineTo(82, 64);
+    ctx.strokeStyle = palette.deep;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    favicon.href = canvas.toDataURL('image/png');
+  }
+
+  const presetKey = getNearestPalettePresetKey(palette);
+  const bridge = (
+    window as typeof window & {
+      NativeThemeIconBridge?: { setThemeIcon?: (mode: ThemeMode, preset: string) => void };
+    }
+  ).NativeThemeIconBridge;
+  bridge?.setThemeIcon?.(mode, presetKey);
+}
+
+function getNearestPalettePresetKey(palette: ColorPalette): string {
+  let nearest = 'navy-burgundy';
+  let nearestDistance = Number.POSITIVE_INFINITY;
+
+  for (const preset of PALETTE_PRESETS) {
+    const keys: Array<keyof ColorPalette> = ['base', 'mist', 'mid', 'deep', 'vivid'];
+    const distance = keys.reduce((total, key) => {
+      const a = normalizeHex(palette[key]) ?? '#000000';
+      const b = normalizeHex(preset.palette[key]) ?? '#000000';
+      const parse = (hex: string) => [
+        parseInt(hex.slice(1, 3), 16),
+        parseInt(hex.slice(3, 5), 16),
+        parseInt(hex.slice(5, 7), 16),
+      ];
+      const ar = parse(a);
+      const br = parse(b);
+      return total + ar.reduce((sum, value, index) => sum + (value - br[index]) ** 2, 0);
+    }, 0);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = preset.id;
+    }
+  }
+  return nearest;
 }
 
 export function loadSavedPalette(): ColorPalette {

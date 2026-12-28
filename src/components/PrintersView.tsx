@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Play,
   Save,
+  Search,
   Wifi,
 } from 'lucide-react';
 import type { PrinterConfig, Spool } from '../types/filament';
@@ -14,6 +15,7 @@ interface PrintersViewProps {
   spools: Spool[];
   onSaveConfig: (next: PrinterConfig) => void;
   onLogCompletedPrint: (spool: Spool, gramsUsed: number) => void;
+  onPrintFinished: (spool: Spool, gramsUsed: number) => void;
 }
 
 type ConnectionState =
@@ -41,11 +43,52 @@ function buildBaseUrl(rawIp: string, rawPort: string): string | null {
   return `http://${cleaned}:${port}`;
 }
 
+function isPrivateIpv4(ipAddress: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ipAddress);
+  if (!match) return false;
+  const [a, b] = match.slice(1).map(Number);
+  return (
+    (a === 10) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+function getSubnetPrefixes(ipAddress: string): string[] {
+  const prefixes = new Set<string>();
+  const parts = ipAddress.trim().split('.');
+  if (parts.length === 4 && isPrivateIpv4(ipAddress)) {
+    prefixes.add(parts.slice(0, 3).join('.'));
+  }
+
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && isPrivateIpv4(host)) {
+      prefixes.add(host.split('.').slice(0, 3).join('.'));
+    }
+  }
+
+  prefixes.add('192.168.1');
+  prefixes.add('192.168.0');
+  prefixes.add('10.0.0');
+  return [...prefixes];
+}
+
+function isNeptune4MaxIdentity(payload: unknown): boolean {
+  const text = JSON.stringify(payload).toLowerCase();
+  return (
+    /neptune.{0,20}4.{0,12}max/.test(text) ||
+    /elegoo.{0,20}neptune.{0,12}4/.test(text) ||
+    /n4.{0,4}max/.test(text)
+  );
+}
+
 export function PrintersView({
   config,
   spools,
   onSaveConfig,
   onLogCompletedPrint,
+  onPrintFinished,
 }: PrintersViewProps) {
   const [ipAddress, setIpAddress] = useState(config.ipAddress);
   const [port, setPort] = useState(config.port);
@@ -54,7 +97,15 @@ export function PrintersView({
     config.loadedSpoolId ?? spools[0]?.id ?? '',
   );
   const [connection, setConnection] = useState<ConnectionState>({ status: 'idle' });
+  const [scanState, setScanState] = useState<
+    | { status: 'idle' }
+    | { status: 'scanning'; checked: number; total: number }
+    | { status: 'found'; ipAddress: string }
+    | { status: 'not-found'; checked: number }
+  >({ status: 'idle' });
   const [dirty, setDirty] = useState(false);
+  const previousPrintStateRef = useRef<string | null>(null);
+  const liveCompletionHandledRef = useRef(false);
 
   useEffect(() => {
     setIpAddress(config.ipAddress);
@@ -74,6 +125,62 @@ export function PrintersView({
   const baseUrl = buildBaseUrl(ipAddress, port);
   const fullPollingUrl = baseUrl ? `${baseUrl}${normalizedEndpoint}` : null;
   const fullInfoUrl = baseUrl ? `${baseUrl}/printer/info` : null;
+
+  useEffect(() => {
+    if (!fullPollingUrl || !resolvedSpool) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const response = await fetch(fullPollingUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok || cancelled) return;
+
+        const payload = (await response.json()) as {
+          result?: {
+            status?: {
+              print_stats?: {
+                state?: string;
+                filament_used?: number;
+              };
+            };
+          };
+        };
+        const printStats = payload.result?.status?.print_stats;
+        const state = printStats?.state?.toLowerCase() ?? '';
+        const previousState = previousPrintStateRef.current;
+        previousPrintStateRef.current = state;
+
+        if (
+          state === 'complete' &&
+          previousState !== 'complete' &&
+          !liveCompletionHandledRef.current
+        ) {
+          const gramsUsed = printStats?.filament_used
+            ? Math.max(1, Math.round(printStats.filament_used * 0.00298))
+            : 0;
+          liveCompletionHandledRef.current = true;
+          if (gramsUsed > 0) {
+            onPrintFinished(resolvedSpool, gramsUsed);
+          }
+        }
+        if (state !== 'complete') {
+          liveCompletionHandledRef.current = false;
+        }
+      } catch {
+        // The next polling attempt will retry; do not replace connection state here.
+      }
+    };
+
+    void poll();
+    const intervalId = window.setInterval(poll, 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [fullPollingUrl, onPrintFinished, resolvedSpool?.id]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,6 +248,69 @@ export function PrintersView({
       });
     } finally {
       window.clearTimeout(timeoutId);
+    }
+  };
+
+  const handleScanNetwork = async () => {
+    if (scanState.status === 'scanning') return;
+
+    const candidates = [
+      ...new Set(
+        getSubnetPrefixes(ipAddress).flatMap((prefix) =>
+          Array.from({ length: 254 }, (_, index) => `${prefix}.${index + 1}`),
+        ),
+      ),
+    ];
+
+    setScanState({ status: 'scanning', checked: 0, total: candidates.length });
+    let checked = 0;
+    let foundAddress: string | null = null;
+    let stopped = false;
+
+    const worker = async () => {
+      while (!stopped) {
+        const candidate = candidates.shift();
+        if (!candidate) return;
+
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 700);
+        try {
+          const response = await fetch(`http://${candidate}:7125/printer/info`, {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          });
+          if (response.ok) {
+            const printerInfo = await response.json();
+            if (isNeptune4MaxIdentity(printerInfo)) {
+              foundAddress = candidate;
+              stopped = true;
+              setIpAddress(candidate);
+              setDirty(true);
+              setConnection({ status: 'idle' });
+              setScanState({ status: 'found', ipAddress: candidate });
+              return;
+            }
+          }
+        } catch {
+          // Ignore unreachable addresses and continue scanning.
+        } finally {
+          window.clearTimeout(timeoutId);
+          checked += 1;
+          if (!stopped) {
+            setScanState({
+              status: 'scanning',
+              checked,
+              total: candidates.length + checked,
+            });
+          }
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: 24 }, () => worker()));
+    if (!foundAddress) {
+      setScanState({ status: 'not-found', checked });
     }
   };
 
@@ -238,6 +408,30 @@ export function PrintersView({
                 className={`${INPUT_CLASS} font-mono`}
               />
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleScanNetwork}
+              disabled={scanState.status === 'scanning'}
+              className={`inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] px-3.5 text-xs font-semibold text-[var(--vault-ink)] transition-colors hover:bg-[var(--vault-subtle)] disabled:cursor-not-allowed disabled:opacity-55 ${FOCUS_RING}`}
+            >
+              <Search className="h-3.5 w-3.5" />
+              {scanState.status === 'scanning'
+                ? `Scanning ${scanState.checked}/${scanState.total}`
+                : 'Scan for Neptune 4 Max'}
+            </button>
+            {scanState.status === 'found' && (
+              <span className="text-xs font-medium text-[var(--vault-accent)]">
+                Found at {scanState.ipAddress}
+              </span>
+            )}
+            {scanState.status === 'not-found' && (
+              <span className="text-xs text-[var(--vault-secondary)]">
+                No Neptune 4 Max identified after checking {scanState.checked} addresses.
+              </span>
+            )}
           </div>
 
           <div>
@@ -429,16 +623,6 @@ export function PrintersView({
                 Confirm deduction from the banner to subtract grams from the loaded spool.
               </li>
             </ol>
-
-            <button
-              type="button"
-              onClick={handleSimulateFinish}
-              disabled={!resolvedSpool}
-              className={`mt-4 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border-2 border-[var(--vault-danger-border)] bg-[var(--vault-surface)] px-3.5 text-xs font-semibold text-[var(--vault-ink)] transition-colors hover:bg-[var(--vault-danger-soft)] disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS_RING}`}
-            >
-              <Play className="h-3 w-3 text-[var(--vault-danger)]" fill="currentColor" />
-              Test 68g deduction banner
-            </button>
           </div>
         </aside>
       </div>

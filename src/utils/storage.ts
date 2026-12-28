@@ -285,7 +285,7 @@ export function generateRandomRfidUid(): string {
 export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
   name: 'Neptune 4 Max',
   model: 'Elegoo Neptune 4 Max',
-  ipAddress: '192.168.1.50',
+  ipAddress: '',
   port: '7125',
   pollingEndpoint: '/printer/objects/query?print_stats',
   loadedSpoolId: INITIAL_SPOOLS[0]?.id ?? null,

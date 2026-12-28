@@ -27,6 +27,7 @@ import {
   MATERIAL_CATEGORIES,
   UNDEFINED_LOCATION,
   type DraftSpoolPrefill,
+  type FilamentFinish,
   type MaterialCategory,
   type PendingPrintAlert,
   type PrinterConfig,
@@ -245,6 +246,17 @@ export default function App() {
 
   const handlePrintFinished = (spool: Spool, gramsUsed: number) => {
     handleConfirmLogPrint([{ spoolId: spool.id, gramsUsed }], `Print completion (${gramsUsed}g)`);
+  };
+
+  const handleLivePrintFinished = (spool: Spool, gramsUsed: number) => {
+    setPendingPrintAlert({
+      id: generateId('print-alert'),
+      printerName: printerConfig.name,
+      spoolId: spool.id,
+      spoolLabel: `${spool.brand} ${spool.colorName}`,
+      gramsUsed,
+      triggeredAt: new Date().toISOString(),
+    });
   };
 
   const handleConfirmPendingDeduction = () => {
@@ -926,7 +938,8 @@ export default function App() {
               config={printerConfig}
               spools={spools}
               onSaveConfig={handleSavePrinterConfig}
-              onSimulatePrintFinished={handleSimulatePrintFinished}
+              onLogCompletedPrint={handlePrintFinished}
+              onPrintFinished={handleLivePrintFinished}
             />
           ) : currentView === 'account' ? (
             <AccountView
@@ -966,7 +979,7 @@ export default function App() {
               }}
               onOpenNfc={() => setNfcOpen(true)}
               onExportJson={handleExportJson}
-              onResetSampleData={handleResetDemoData}
+              onClearVaultData={handleClearVaultData}
             />
           ) : (
             <WishlistView
