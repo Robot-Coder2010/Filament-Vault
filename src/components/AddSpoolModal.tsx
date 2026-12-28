@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Star, X } from 'lucide-react';
+import { Nfc, Plus, Star, X } from 'lucide-react';
 import {
   MATERIAL_CATEGORIES,
   type DraftSpoolPrefill,
@@ -21,6 +21,15 @@ interface AddSpoolModalProps {
   locations: string[];
   editingSpool?: Spool | null;
   prefill?: DraftSpoolPrefill | null;
+  spools?: Spool[];
+  uidBindings?: Array<{
+    uid: string;
+    spoolId: string;
+    brand: string;
+    material: string;
+    colorName: string;
+    colorHex: string;
+  }>;
   onAddBrand: (brand: string) => void;
   onAddMaterial: (material: string) => void;
   onAddLocation: (location: string) => void;
@@ -52,6 +61,8 @@ export function AddSpoolModal({
   locations,
   editingSpool,
   prefill,
+  spools = [],
+  uidBindings = [],
   onAddBrand,
   onAddMaterial,
   onAddLocation,
@@ -80,6 +91,8 @@ export function AddSpoolModal({
   const [rfidUid, setRfidUid] = useState('');
   const [tagSource, setTagSource] = useState<'manual' | 'anycubic-ace' | 'bambu-rfid'>('manual');
   const [error, setError] = useState('');
+  const [nfcScanning, setNfcScanning] = useState(false);
+  const [nfcMessage, setNfcMessage] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -147,6 +160,113 @@ export function AddSpoolModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open || !nfcScanning) return;
+
+    const applyScannedTag = (uid: string, rawPayload?: string | null) => {
+      setRfidUid(uid);
+      setTagSource('manual');
+
+      let matchedSpool = spools.find((spool) =>
+        spool.rfidUid?.toUpperCase() === uid.toUpperCase(),
+      );
+
+      const binding = uidBindings.find((item) =>
+        item.uid.toUpperCase() === uid.toUpperCase(),
+      );
+      if (!matchedSpool && binding) {
+        matchedSpool = spools.find((spool) => spool.id === binding.spoolId);
+      }
+
+      if (!matchedSpool && rawPayload) {
+        try {
+          const parsed = JSON.parse(rawPayload);
+          if (parsed && typeof parsed === 'object' && parsed.brand && parsed.material) {
+            setBrand(String(parsed.brand));
+            setMaterial(String(parsed.material));
+            setMaterialCategory((parsed.materialCategory as MaterialCategory) || inferMaterialCategory(String(parsed.material)));
+            setColorName(parsed.colorName ? String(parsed.colorName) : 'Custom Color');
+            setColorHex(parsed.colorHex ? String(parsed.colorHex) : '#33658A');
+            setFinish((parsed.finish as FilamentFinish) || 'basic');
+            setCapacityGrams(String(Number(parsed.capacityGrams) || 1000));
+            setWeightGrams(String(Number(parsed.weightGrams) || 1000));
+            setNozzleTempC(String(Number(parsed.nozzleTempC) || 220));
+            setBedTempC(String(Number(parsed.bedTempC) || 55));
+            setNfcMessage('Spool details loaded from this tag.');
+            setNfcScanning(false);
+            return;
+          }
+        } catch {
+          // Continue to UID-only matching below.
+        }
+      }
+
+      if (matchedSpool) {
+        setBrand(matchedSpool.brand);
+        setMaterial(matchedSpool.material);
+        setMaterialCategory(matchedSpool.materialCategory);
+        setColorName(matchedSpool.colorName);
+        setColorHex(matchedSpool.colorHex);
+        setFinish(matchedSpool.finish);
+        setCapacityGrams(String(matchedSpool.capacityGrams));
+        setWeightGrams(String(matchedSpool.weightGrams));
+        setLocation(matchedSpool.location);
+        setNozzleTempC(String(matchedSpool.nozzleTempC));
+        setBedTempC(String(matchedSpool.bedTempC));
+        setNfcMessage('Existing spool details loaded.');
+      } else if (binding) {
+        setBrand(binding.brand);
+        setMaterial(binding.material);
+        setColorName(binding.colorName);
+        setColorHex(binding.colorHex);
+        setMaterialCategory(inferMaterialCategory(binding.material));
+        setNfcMessage('Saved spool details loaded.');
+      } else {
+        setNfcMessage('Tag attached. Enter or confirm the spool details.');
+      }
+      setNfcScanning(false);
+    };
+
+    const handleNativeScan = (event: Event) => {
+      const customEvent = event as CustomEvent<{ uid?: string; payload?: string }>;
+      if (customEvent.detail?.uid) {
+        applyScannedTag(customEvent.detail.uid, customEvent.detail.payload);
+      }
+    };
+
+    let controller: AbortController | null = null;
+    window.addEventListener('nativeNfcScanned', handleNativeScan);
+    if ('NDEFReader' in window) {
+      try {
+        controller = new AbortController();
+        const reader = new (window as unknown as {
+          NDEFReader: new () => {
+            scan: (options: { signal: AbortSignal }) => Promise<void>;
+            addEventListener: (type: 'reading', listener: (event: {
+              serialNumber?: string;
+              message?: { records?: Array<{ data?: ArrayBuffer }> };
+            }) => void) => void;
+          };
+        }).NDEFReader();
+        void reader.scan({ signal: controller.signal }).catch(() => undefined);
+        reader.addEventListener('reading', (event) => {
+          if (!event.serialNumber) return;
+          let payload: string | undefined;
+          const record = event.message?.records?.[0];
+          if (record?.data) payload = new TextDecoder().decode(record.data);
+          applyScannedTag(event.serialNumber.toUpperCase().replace(/:/g, ':'), payload);
+        });
+      } catch {
+        // Native Android NFC remains active through the Java bridge.
+      }
+    }
+
+    return () => {
+      window.removeEventListener('nativeNfcScanned', handleNativeScan);
+      controller?.abort();
+    };
+  }, [open, nfcScanning, spools, uidBindings]);
 
   const brandOptions = useMemo(() => {
     if (brand && !brands.some((b) => b.toLowerCase() === brand.toLowerCase())) {
@@ -654,14 +774,34 @@ export function AddSpoolModal({
               <label htmlFor="spool-uid" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
                 RFID UID
               </label>
-              <input
-                id="spool-uid"
-                type="text"
-                value={rfidUid}
-                onChange={(e) => setRfidUid(e.target.value.toUpperCase())}
-                placeholder="Optional"
-                className={`${INPUT_CLASS} px-2.5 font-mono text-xs uppercase`}
-              />
+              <div className="flex gap-2">
+                <input
+                  id="spool-uid"
+                  type="text"
+                  value={rfidUid}
+                  onChange={(e) => setRfidUid(e.target.value.toUpperCase())}
+                  placeholder="Optional"
+                  className={`${INPUT_CLASS} px-2.5 font-mono text-xs uppercase`}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNfcScanning(true);
+                    setNfcMessage('Hold this spool near the back of the phone.');
+                  }}
+                  className={`h-10 shrink-0 rounded-lg border border-[var(--vault-accent-border)] bg-[var(--vault-accent-soft)] px-3 text-xs font-semibold text-[var(--vault-accent)] hover:bg-[var(--vault-subtle)] ${FOCUS_RING}`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Nfc className={`h-3.5 w-3.5 ${nfcScanning ? 'animate-pulse' : ''}`} />
+                    Scan
+                  </span>
+                </button>
+              </div>
+              {nfcMessage && (
+                <p className="mt-1.5 text-[11px] text-[var(--vault-secondary)]" role="status">
+                  {nfcMessage}
+                </p>
+              )}
             </div>
           </div>
 

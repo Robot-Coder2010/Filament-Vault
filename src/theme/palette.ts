@@ -487,12 +487,8 @@ export function applyPaletteToDocument(palette: ColorPalette, mode: ThemeMode): 
   }
 
   const presetKey = getNearestPalettePresetKey(palette);
-  const bridge = (
-    window as typeof window & {
-      NativeThemeIconBridge?: { setThemeIcon?: (mode: ThemeMode, preset: string) => void };
-    }
-  ).NativeThemeIconBridge;
-  bridge?.setThemeIcon?.(mode, presetKey);
+  // Native launcher-icon aliases are updated only by explicit preset selection.
+  // Palette and text swatch updates must stay in the WebView to avoid restarting Android.
 }
 
 function getNearestPalettePresetKey(palette: ColorPalette): string {

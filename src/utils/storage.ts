@@ -21,6 +21,7 @@ const PROFILE_KEY = 'filamentvault_profile_v1';
 const THRESHOLD_KEY = 'filamentvault_low_threshold_v1';
 const NOTIFICATIONS_KEY = 'filamentvault_notifications_v1';
 const PUSH_TOKEN_KEY = 'filamentvault_push_token_v1';
+const NOTIFICATION_PROMPT_KEY = 'filamentvault_notification_prompted_v1';
 // v2 key ensures Dark Mode is now the default even for existing preview sessions
 const THEME_KEY = 'filamentvault_theme_v2';
 
@@ -278,6 +279,22 @@ export function loadPushToken(): string | null {
 export function savePushToken(token: string): void {
   try {
     window.localStorage.setItem(PUSH_TOKEN_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadNotificationPrompted(): boolean {
+  try {
+    return window.localStorage.getItem(NOTIFICATION_PROMPT_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveNotificationPrompted(): void {
+  try {
+    window.localStorage.setItem(NOTIFICATION_PROMPT_KEY, 'true');
   } catch {
     // Ignore storage errors
   }

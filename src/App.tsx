@@ -52,6 +52,7 @@ import {
   loadLowStockThreshold,
   loadMaterials,
   loadNotificationsEnabled,
+  loadNotificationPrompted,
   loadPushToken,
   loadPrinterConfig,
   loadPrintLogs,
@@ -64,6 +65,7 @@ import {
   saveLowStockThreshold,
   saveMaterials,
   saveNotificationsEnabled,
+  saveNotificationPrompted,
   savePushToken,
   savePrinterConfig,
   savePrintLogs,
@@ -162,6 +164,21 @@ export default function App() {
   useEffect(() => { saveLowStockThreshold(lowStockThreshold); }, [lowStockThreshold]);
 
   useEffect(() => {
+    if (loadNotificationPrompted()) return;
+    const timer = window.setTimeout(() => {
+      saveNotificationPrompted();
+      void enableNotifications().then((status) => {
+        setNotificationsEnabled(status.enabled);
+        saveNotificationsEnabled(status.enabled);
+        if (!status.enabled) {
+          showToast(status.message);
+        }
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     if (!notificationsEnabled) return;
 
     const handlePushRegistered = (event: Event) => {
@@ -186,7 +203,10 @@ export default function App() {
   useEffect(() => {
     if (!notificationsEnabled) return;
     const lowStockSpools = spools.filter((spool) => isLowStock(spool, lowStockThreshold));
-    if (lowStockSpools.length === 0) return;
+    if (lowStockSpools.length === 0) {
+      window.sessionStorage.removeItem('filamentvault-low-stock-notified');
+      return;
+    }
 
     const ids = lowStockSpools.map((spool) => spool.id).sort().join('|');
     const lastIds = window.sessionStorage.getItem('filamentvault-low-stock-notified');
@@ -199,6 +219,88 @@ export default function App() {
       `${lowStockSpools.length} spool${lowStockSpools.length === 1 ? '' : 's'} are below ${lowStockThreshold}g.`,
     );
   }, [notificationsEnabled, spools, lowStockThreshold]);
+
+  useEffect(() => {
+    if (!printerConfig.autoDiscover) return;
+    if (!printerConfig.ipAddress) return;
+    let cancelled = false;
+    let discoveryRunning = false;
+    let lastDiscoveryAt = 0;
+
+    const discoverPrinter = async () => {
+      if (discoveryRunning || cancelled) return;
+      discoveryRunning = true;
+      const match = printerConfig.ipAddress.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\./);
+      const prefixes = match ? [match[1]] : ['192.168.1', '192.168.0', '10.0.0'];
+      const queue = [...new Set(prefixes.flatMap((prefix) =>
+        Array.from({ length: 254 }, (_, index) => `${prefix}.${index + 1}`),
+      ))];
+      let stopped = false;
+
+      const worker = async () => {
+        while (!stopped && !cancelled) {
+          const candidate = queue.shift();
+          if (!candidate) return;
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), 650);
+          try {
+            const response = await fetch(`http://${candidate}:${printerConfig.port || '7125'}/printer/info`, {
+              signal: controller.signal,
+              headers: { Accept: 'application/json' },
+            });
+            if (response.ok) {
+              const payload = await response.json();
+              const text = JSON.stringify(payload).toLowerCase();
+              if (/neptune.{0,20}4.{0,12}max/.test(text) || /n4.{0,4}max/.test(text)) {
+                stopped = true;
+                setPrinterConfig((prev) => ({
+                  ...prev,
+                  ipAddress: candidate,
+                  lastSavedAt: new Date().toISOString(),
+                }));
+                showToast(`Printer found at ${candidate}.`);
+                return;
+              }
+            }
+          } catch {
+            // Continue scanning.
+          } finally {
+            window.clearTimeout(timeoutId);
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: 24 }, () => worker()));
+      discoveryRunning = false;
+    };
+
+    const normalizedEndpoint = printerConfig.pollingEndpoint.startsWith('/')
+      ? printerConfig.pollingEndpoint
+      : `/${printerConfig.pollingEndpoint}`;
+    const pollUrl = `http://${printerConfig.ipAddress}:${printerConfig.port || '7125'}${normalizedEndpoint}`;
+
+    const poll = async () => {
+      try {
+        await fetch(pollUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+      } catch {
+        const now = Date.now();
+        if (now - lastDiscoveryAt >= 60000) {
+          lastDiscoveryAt = now;
+          void discoverPrinter();
+        }
+      }
+    };
+
+    void poll();
+    const intervalId = window.setInterval(poll, 10000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [printerConfig]);
 
   const navigateTo = (next: PageView) => {
     if (next === currentView) return;
@@ -795,10 +897,10 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-[calc(env(safe-area-inset-top)+32px)] sm:px-6 sm:pt-[calc(env(safe-area-inset-top)+40px)]">
+      <main className="mx-auto w-full max-w-5xl flex-1 scroll-pb-[280px] px-4 pt-[calc(env(safe-area-inset-top)+32px)] sm:scroll-pb-64 sm:px-6 sm:pt-[calc(env(safe-area-inset-top)+40px)]">
         <div key={currentView} className={slideAnimationClass}>
           {currentView === 'inventory' ? (
-            <div className="pb-44">
+            <div className="pb-[280px] sm:pb-64">
               {/* Primary Focal Point: Color-Blocked Weight Total Band */}
               <section
                 aria-label="Inventory summary"
@@ -1081,12 +1183,12 @@ export default function App() {
 
       {/* Stacked Floating Action Buttons (Inventory tab): Log print above Add spool */}
       {currentView === 'inventory' && (
-        <div className="fixed bottom-24 right-4 z-30 flex flex-col items-end gap-2 sm:bottom-24 sm:right-6">
+        <div className="fixed bottom-24 left-4 right-4 z-30 flex flex-row items-end justify-end gap-1.5 sm:left-auto sm:right-6 sm:gap-2">
           <button
             type="button"
             onClick={() => setLogPrintOpen(true)}
             style={{ animationDelay: '60ms' }}
-            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--vault-fab-top)] px-4 text-sm font-semibold text-[var(--vault-fab-top-ink)] shadow-md transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[var(--vault-accent2)] px-2.5 text-xs font-semibold text-[var(--vault-accent2-ink)] shadow-md transition-colors hover:bg-[var(--vault-accent2-hover)] active:scale-[0.98] sm:px-4 sm:text-sm ${FOCUS_RING}`}
           >
             <Plus className="h-4 w-4" strokeWidth={2.5} />
             <span>Log print</span>
@@ -1098,7 +1200,7 @@ export default function App() {
               setNfcMode('find');
               setNfcOpen(true);
             }}
-            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--vault-fab-top)] px-4 text-sm font-semibold text-[var(--vault-fab-top-ink)] shadow-md transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[var(--vault-fab-top)] px-2.5 text-xs font-semibold text-[var(--vault-fab-top-ink)] shadow-md transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] sm:px-4 sm:text-sm ${FOCUS_RING}`}
           >
             <Nfc className="h-4 w-4" strokeWidth={2.5} />
             <span>Find spool</span>
@@ -1107,7 +1209,7 @@ export default function App() {
           <button
             type="button"
             onClick={openAddManual}
-            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--vault-fab-bottom)] px-4 text-sm font-semibold text-[var(--vault-fab-bottom-ink)] shadow-md transition-colors hover:bg-[var(--vault-fab-bottom-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[var(--vault-fab-bottom)] px-2.5 text-xs font-semibold text-[var(--vault-fab-bottom-ink)] shadow-md transition-colors hover:bg-[var(--vault-fab-bottom-hover)] active:scale-[0.98] sm:px-4 sm:text-sm ${FOCUS_RING}`}
           >
             <Plus className="h-4 w-4" strokeWidth={2.5} />
             <span>Add spool</span>
@@ -1131,6 +1233,8 @@ export default function App() {
         locations={locations}
         editingSpool={editingSpool}
         prefill={prefillDraft}
+        spools={spools}
+        uidBindings={uidBindings}
         onAddBrand={handleAddBrand}
         onAddMaterial={handleAddMaterial}
         onAddLocation={handleAddLocation}
