@@ -4,6 +4,7 @@ import {
   LOW_STOCK_THRESHOLD_G,
   type MaterialCategory,
   type PrinterConfig,
+  type PrinterRecord,
   type PrintLogEntry,
   type Spool,
   type UidBinding,
@@ -18,6 +19,7 @@ const BRANDS_KEY = 'filamentvault_brands_v1';
 const MATERIALS_KEY = 'filamentvault_materials_v1';
 const LOCATIONS_KEY = 'filamentvault_locations_v1';
 const PRINTER_CONFIG_KEY = 'filamentvault_printer_v1';
+const PRINTERS_KEY = 'filamentvault_printers_v1';
 const PROFILE_KEY = 'filamentvault_profile_v1';
 const THRESHOLD_KEY = 'filamentvault_low_threshold_v1';
 const NOTIFICATIONS_KEY = 'filamentvault_notifications_v1';
@@ -321,15 +323,6 @@ export function generateId(prefix = 'spool'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function generateRandomRfidUid(): string {
-  const hexByte = () =>
-    Math.floor(Math.random() * 256)
-      .toString(16)
-      .toUpperCase()
-      .padStart(2, '0');
-  return `04:${hexByte()}:${hexByte()}:${hexByte()}`;
-}
-
 export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
   name: 'Neptune 4 Max',
   model: 'Elegoo Neptune 4 Max',
@@ -371,6 +364,57 @@ export function loadPrinterConfig(): PrinterConfig {
 export function savePrinterConfig(config: PrinterConfig): void {
   try {
     window.localStorage.setItem(PRINTER_CONFIG_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadPrinters(): PrinterRecord[] {
+  try {
+    const raw = window.localStorage.getItem(PRINTERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (printer): printer is PrinterRecord =>
+            typeof printer === 'object' &&
+            printer !== null &&
+            'id' in printer &&
+            'name' in printer &&
+            'brand' in printer &&
+            'model' in printer &&
+            'type' in printer &&
+            'createdAt' in printer &&
+            typeof printer.id === 'string' &&
+            typeof printer.name === 'string' &&
+            typeof printer.brand === 'string' &&
+            typeof printer.model === 'string' &&
+            typeof printer.type === 'string' &&
+            typeof printer.createdAt === 'string',
+        );
+      }
+    }
+
+    const legacy = loadPrinterConfig();
+    if (legacy.ipAddress || legacy.lastSavedAt) {
+      return [{
+        id: 'legacy-printer',
+        name: legacy.name,
+        brand: legacy.model.split(' ')[0] || '',
+        model: legacy.model,
+        type: 'FDM',
+        createdAt: legacy.lastSavedAt || new Date().toISOString(),
+      }];
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePrinters(printers: PrinterRecord[]): void {
+  try {
+    window.localStorage.setItem(PRINTERS_KEY, JSON.stringify(printers));
   } catch {
     // Ignore storage errors
   }

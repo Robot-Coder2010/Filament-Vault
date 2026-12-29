@@ -5,7 +5,6 @@ export type NavTab = 'inventory' | 'printers' | 'account';
 interface BottomPillNavProps {
   activeTab: NavTab;
   wishlistCount: number;
-  hasPendingAlert?: boolean;
   onChangeTab: (tab: NavTab) => void;
 }
 
@@ -14,7 +13,6 @@ const TAB_ORDER: readonly NavTab[] = ['inventory', 'printers', 'account'];
 export function BottomPillNav({
   activeTab,
   wishlistCount,
-  hasPendingAlert = false,
   onChangeTab,
 }: BottomPillNavProps) {
   const activeIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
@@ -24,10 +22,9 @@ export function BottomPillNav({
     label: string;
     icon: typeof Layers;
     badge?: number;
-    dot?: boolean;
   }> = [
     { id: 'inventory', label: 'Inventory', icon: Layers },
-    { id: 'printers', label: 'Printers', icon: Printer, dot: hasPendingAlert },
+    { id: 'printers', label: 'Printers', icon: Printer },
     {
       id: 'account',
       label: 'Account',
@@ -74,12 +71,6 @@ export function BottomPillNav({
                 >
                   {item.badge}
                 </span>
-              )}
-              {item.dot && !active && (
-                <span
-                  className="inline-block h-2 w-2 rounded-full bg-[var(--vault-danger-bg)]"
-                  aria-label="Print finished alert pending"
-                />
               )}
             </button>
           );

@@ -14,18 +14,11 @@ import android.content.pm.PackageManager;
 import com.getcapacitor.BridgeActivity;
 
 import java.nio.charset.StandardCharsets;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCallback {
     private static final String TAG = "FilamentVaultNFC";
     private NfcAdapter nfcAdapter;
     private String pendingWritePayload = null;
-    private final ExecutorService printerExecutor = Executors.newFixedThreadPool(8);
 
     private void setLauncherThemeIcon(String mode, String preset) {
         if (mode == null) mode = "light";
@@ -136,51 +129,6 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
                     setLauncherThemeIcon(mode, preset);
                 }
             }, "NativeThemeIconBridge");
-            bridge.getWebView().addJavascriptInterface(new Object() {
-                @JavascriptInterface
-                public String getJson(String urlString) {
-                    HttpURLConnection connection = null;
-                    try {
-                        URL url = new URL(urlString);
-                        connection = (HttpURLConnection) url.openConnection();
-                        connection.setRequestMethod("GET");
-                        connection.setRequestProperty("Accept", "application/json");
-                        connection.setConnectTimeout(3500);
-                        connection.setReadTimeout(3500);
-                        int status = connection.getResponseCode();
-                        BufferedReader reader = new BufferedReader(new InputStreamReader(
-                            status >= 400
-                                ? connection.getErrorStream()
-                                : connection.getInputStream(),
-                            StandardCharsets.UTF_8
-                        ));
-                        StringBuilder body = new StringBuilder();
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            body.append(line);
-                        }
-                        reader.close();
-                        return "__HTTP_STATUS:" + status + "\n" + body.toString();
-                    } catch (Exception error) {
-                        return "__NETWORK_ERROR:" + error.getMessage();
-                    } finally {
-                        if (connection != null) connection.disconnect();
-                    }
-                }
-
-                @JavascriptInterface
-                public void getJsonAsync(String urlString) {
-                    printerExecutor.execute(() -> {
-                        String result = getJson(urlString);
-                        if (getBridge() == null || getBridge().getWebView() == null) return;
-                        String escapedUrl = jsonEscape(urlString);
-                        String escapedResult = jsonEscape(result);
-                        String js = "window.dispatchEvent(new CustomEvent('printerBridgeResult',{detail:{url:" +
-                            escapedUrl + ",result:" + escapedResult + "}}));";
-                        runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
-                    });
-                }
-            }, "PrinterBridge");
         }
     }
 

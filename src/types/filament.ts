@@ -76,12 +76,25 @@ export interface PrintLogEntry {
   id: string;
   note: string;
   timestamp: string;
+  printerId?: string;
+  printerName?: string;
+  photoDataUrl?: string;
   items: Array<{
     spoolId: string;
     label: string;
     gramsUsed: number;
   }>;
   totalGrams: number;
+}
+
+export interface PrinterRecord {
+  id: string;
+  name: string;
+  brand: string;
+  model: string;
+  type: string;
+  notes?: string;
+  createdAt: string;
 }
 
 export interface DraftSpoolPrefill {
@@ -113,13 +126,4 @@ export interface PrinterConfig {
   loadedSpoolId: string | null;
   autoDiscover?: boolean;
   lastSavedAt?: string;
-}
-
-export interface PendingPrintAlert {
-  id: string;
-  printerName: string;
-  spoolId: string;
-  spoolLabel: string;
-  gramsUsed: number;
-  triggeredAt: string;
 }

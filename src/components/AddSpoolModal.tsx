@@ -806,42 +806,20 @@ export function AddSpoolModal({
               />
             </div>
             <div>
-              <label htmlFor="spool-uid" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
-                RFID UID
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id="spool-uid"
-                  type="text"
-                  value={rfidUid}
-                  onChange={(e) => setRfidUid(e.target.value.toUpperCase())}
-                  onBlur={() => {
-                    const uid = rfidUid.trim().toUpperCase();
-                    if (uid) {
-                      setRfidUids((prev) =>
-                        prev.some((item) => item.toUpperCase() === uid)
-                          ? prev
-                          : [...prev, uid],
-                      );
-                    }
-                  }}
-                  placeholder="Optional"
-                  className={`${INPUT_CLASS} px-2.5 font-mono text-xs uppercase`}
-                />
-                <button
+              <p className="mb-1.5 block text-xs font-medium text-[var(--vault-secondary)]">
+                NFC tags
+              </p>
+              <button
                   type="button"
                   onClick={() => {
                     setNfcScanning(true);
-                    setNfcMessage('Hold this spool near the back of the phone.');
+                    setNfcMessage('Ready to scan. Hold the NFC tag near the back of your phone.');
                   }}
-                  className={`h-10 shrink-0 rounded-lg border border-[var(--vault-accent-border)] bg-[var(--vault-accent-soft)] px-3 text-xs font-semibold text-[var(--vault-accent)] hover:bg-[var(--vault-subtle)] ${FOCUS_RING}`}
+                  className={`inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--vault-accent-border)] bg-[var(--vault-accent-soft)] px-4 text-xs font-semibold text-[var(--vault-accent)] hover:bg-[var(--vault-subtle)] ${FOCUS_RING}`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <Nfc className={`h-3.5 w-3.5 ${nfcScanning ? 'animate-pulse' : ''}`} />
-                    Scan
-                  </span>
-                </button>
-              </div>
+                <Nfc className={`h-4 w-4 ${nfcScanning ? 'animate-pulse' : ''}`} />
+                {nfcScanning ? 'Listening for tag…' : rfidUids.length ? 'Scan another tag' : 'Scan NFC tag'}
+              </button>
               {nfcMessage && (
                 <p className="mt-1.5 text-[11px] text-[var(--vault-secondary)]" role="status">
                   {nfcMessage}

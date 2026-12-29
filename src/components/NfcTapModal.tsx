@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Nfc,
   Radio,
-  RefreshCw,
   Smartphone,
   Sparkles,
   X,
@@ -20,7 +19,7 @@ import {
   type SpoolLocation,
   type UidBinding,
 } from '../types/filament';
-import { generateRandomRfidUid, inferMaterialCategory } from '../utils/storage';
+import { inferMaterialCategory } from '../utils/storage';
 import { getSpoolForUid } from '../utils/nfc';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
 
@@ -635,14 +634,6 @@ export function NfcTapModal({
                   <span className="font-mono text-xs font-semibold text-[var(--vault-ink)]">
                     Scanned UID: {scannedUid}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setScannedUid(generateRandomRfidUid())}
-                    className={`inline-flex items-center gap-1 text-xs font-medium text-[var(--vault-accent)] hover:underline ${FOCUS_RING}`}
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    Randomize UID
-                  </button>
                 </div>
                 {scannedPayload && (
                   <p className="mt-1 truncate text-xs text-[var(--vault-secondary)]">

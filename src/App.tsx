@@ -1,10 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   Nfc,
   Plus,
-  X,
 } from 'lucide-react';
 import { AccountView } from './components/AccountView';
 import { AddSpoolModal } from './components/AddSpoolModal';
@@ -30,8 +28,7 @@ import {
   type DraftSpoolPrefill,
   type FilamentFinish,
   type MaterialCategory,
-  type PendingPrintAlert,
-  type PrinterConfig,
+  type PrinterRecord,
   type PrintLogEntry,
   type Spool,
   type SpoolLocation,
@@ -53,7 +50,7 @@ import {
   loadMaterials,
   loadNotificationsEnabled,
   loadNotificationPrompted,
-  loadPrinterConfig,
+  loadPrinters,
   loadPrintLogs,
   loadProfile,
   loadSpools,
@@ -65,7 +62,7 @@ import {
   saveMaterials,
   saveNotificationsEnabled,
   saveNotificationPrompted,
-  savePrinterConfig,
+  savePrinters,
   savePrintLogs,
   saveProfile,
   saveSpools,
@@ -78,7 +75,6 @@ import {
   enableNotifications,
   sendLocalNotification,
 } from './utils/notifications';
-import { readPrinterJson } from './utils/printerApi';
 
 type PageView = NavTab | 'wishlist';
 type LocationFilter = 'All' | SpoolLocation;
@@ -115,8 +111,7 @@ export default function App() {
   const [brands, setBrands] = useState<string[]>(() => loadBrands());
   const [materials, setMaterials] = useState<string[]>(() => loadMaterials());
   const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => loadLowStockThreshold());
-  const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(() => loadPrinterConfig());
-  const [pendingPrintAlert, setPendingPrintAlert] = useState<PendingPrintAlert | null>(null);
+  const [printers, setPrinters] = useState<PrinterRecord[]>(() => loadPrinters());
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => loadNotificationsEnabled());
 
   const [currentView, setCurrentView] = useState<PageView>('inventory');
@@ -159,7 +154,7 @@ export default function App() {
   useEffect(() => { saveBrands(brands); }, [brands]);
   useEffect(() => { saveMaterials(materials); }, [materials]);
   useEffect(() => { saveLocations(locations); }, [locations]);
-  useEffect(() => { savePrinterConfig(printerConfig); }, [printerConfig]);
+  useEffect(() => { savePrinters(printers); }, [printers]);
   useEffect(() => { saveProfile(profile); }, [profile]);
   useEffect(() => { saveLowStockThreshold(lowStockThreshold); }, [lowStockThreshold]);
 
@@ -316,11 +311,6 @@ export default function App() {
     );
   };
 
-  const handleSavePrinterConfig = (next: PrinterConfig) => {
-    setPrinterConfig(next);
-    showToast(`Saved settings for ${next.name}.`);
-  };
-
   const handleToggleNotifications = async () => {
     if (notificationsEnabled) {
       await disableNotifications();
@@ -334,38 +324,6 @@ export default function App() {
     setNotificationsEnabled(status.enabled);
     saveNotificationsEnabled(status.enabled);
     showToast(status.message);
-  };
-
-  const handlePrintFinished = (spool: Spool, gramsUsed: number) => {
-    handleConfirmLogPrint([{ spoolId: spool.id, gramsUsed }], `Print completion (${gramsUsed}g)`);
-  };
-
-  const handleLivePrintFinished = (spool: Spool, gramsUsed: number) => {
-    setPendingPrintAlert({
-      id: generateId('print-alert'),
-      printerName: printerConfig.name,
-      spoolId: spool.id,
-      spoolLabel: `${spool.brand} ${spool.colorName}`,
-      gramsUsed,
-      triggeredAt: new Date().toISOString(),
-    });
-    if (notificationsEnabled) {
-      void sendLocalNotification(
-        2002,
-        `${printerConfig.name} print finished`,
-        `Used ${gramsUsed}g of ${spool.brand} ${spool.colorName}.`,
-      );
-    }
-  };
-
-  const handleConfirmPendingDeduction = () => {
-    if (!pendingPrintAlert) return;
-    const alert = pendingPrintAlert;
-    handleConfirmLogPrint(
-      [{ spoolId: alert.spoolId, gramsUsed: alert.gramsUsed }],
-      `${alert.printerName} print (Moonraker)`,
-    );
-    setPendingPrintAlert(null);
   };
 
   const showToast = (text: string, undo?: { label?: string; onUndo: () => void }) => {
@@ -542,6 +500,8 @@ export default function App() {
   const handleConfirmLogPrint = (
     deductions: Array<{ spoolId: string; gramsUsed: number }>,
     note: string,
+    photoDataUrl?: string,
+    printerId?: string,
   ) => {
     const prevSpoolsSnapshot = spools;
     const prevLogsSnapshot = printLogs;
@@ -571,6 +531,9 @@ export default function App() {
       id: generateId('log'),
       note: note || '3D print',
       timestamp: new Date().toISOString(),
+      printerId,
+      printerName: printers.find((printer) => printer.id === printerId)?.name,
+      photoDataUrl,
       items: logItems,
       totalGrams: totalDeducted,
     };
@@ -587,6 +550,18 @@ export default function App() {
         },
       },
     );
+  };
+
+  const handleAddPrinter = (printer: PrinterRecord) => {
+    setPrinters((prev) => [...prev, printer]);
+    showToast(`Added ${printer.name}.`);
+  };
+
+  const handleDeletePrinter = (printerId: string) => {
+    const printer = printers.find((item) => item.id === printerId);
+    if (!printer) return;
+    setPrinters((prev) => prev.filter((item) => item.id !== printerId));
+    showToast(`Removed ${printer.name}.`);
   };
 
   const handleBindUid = ({
@@ -758,7 +733,7 @@ export default function App() {
       brands,
       materials,
       lowStockThreshold,
-      printerConfig,
+      printers,
       spools,
       printLogs,
       uidBindings,
@@ -815,41 +790,6 @@ export default function App() {
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-clip bg-[var(--vault-canvas)] text-[var(--vault-ink)] transition-colors duration-150">
-      {/* Flat Print-Finished Alert Bar */}
-      {pendingPrintAlert && (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="border-b-4 border-[var(--vault-danger-bg)] bg-[var(--vault-band-alt)] text-[var(--vault-band-alt-ink)] animate-sheet-up"
-        >
-          <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p className="text-sm font-medium leading-snug text-[var(--vault-band-alt-ink)]">
-              {pendingPrintAlert.printerName} finished printing. Used{' '}
-              <span className="font-mono font-semibold tabular-nums text-[var(--vault-highlight)]">{pendingPrintAlert.gramsUsed}g</span> of{' '}
-              <span className="text-[var(--vault-band-alt-muted)]">{pendingPrintAlert.spoolLabel}</span>. Log &amp; deduct?
-            </p>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={handleConfirmPendingDeduction}
-                className={`inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--vault-highlight)] px-3.5 text-xs font-semibold text-[var(--vault-highlight-ink)] transition-colors hover:bg-[var(--vault-highlight-hover)] ${FOCUS_RING}`}
-              >
-                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-                Confirm deduction
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingPrintAlert(null)}
-                className={`inline-flex h-9 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--vault-band-border)] bg-[var(--vault-band)] px-3 text-xs font-medium text-[var(--vault-band-ink)] transition-colors hover:opacity-90 ${FOCUS_RING}`}
-              >
-                <X className="h-3.5 w-3.5" />
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Main Content */}
       <main
         onTouchStart={handlePageTouchStart}
@@ -1069,11 +1009,11 @@ export default function App() {
             </div>
           ) : currentView === 'printers' ? (
             <PrintersView
-              config={printerConfig}
-              spools={spools}
-              onSaveConfig={handleSavePrinterConfig}
-              onLogCompletedPrint={handlePrintFinished}
-              onPrintFinished={handleLivePrintFinished}
+              printers={printers}
+              printLogs={printLogs}
+              onAddPrinter={handleAddPrinter}
+              onDeletePrinter={handleDeletePrinter}
+              onOpenLogPrint={() => setLogPrintOpen(true)}
             />
           ) : currentView === 'account' ? (
             <AccountView
@@ -1138,19 +1078,9 @@ export default function App() {
         </div>
       </main>
 
-      {/* Stacked Floating Action Buttons (Inventory tab): Log print above Add spool */}
+      {/* Inventory floating actions */}
       {currentView === 'inventory' && (
         <div className="fixed bottom-24 left-4 right-4 z-30 flex flex-row items-end justify-end gap-1.5 sm:left-auto sm:right-6 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setLogPrintOpen(true)}
-            style={{ animationDelay: '60ms' }}
-            className={`animate-fab-slide-in inline-flex h-11 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[var(--vault-accent2)] px-2.5 text-xs font-semibold text-[var(--vault-accent2-ink)] shadow-md transition-colors hover:bg-[var(--vault-accent2-hover)] active:scale-[0.98] sm:px-4 sm:text-sm ${FOCUS_RING}`}
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.5} />
-            <span>Log print</span>
-          </button>
-
           <button
             type="button"
             onClick={() => {
@@ -1178,7 +1108,6 @@ export default function App() {
       <BottomPillNav
         activeTab={navTab}
         wishlistCount={stats.wishlistCount}
-        hasPendingAlert={Boolean(pendingPrintAlert)}
         onChangeTab={(tab) => navigateTo(tab)}
       />
 
@@ -1206,6 +1135,7 @@ export default function App() {
       <LogPrintModal
         open={logPrintOpen}
         spools={spools}
+        printers={printers}
         lowStockThreshold={lowStockThreshold}
         onClose={() => setLogPrintOpen(false)}
         onConfirmLog={handleConfirmLogPrint}

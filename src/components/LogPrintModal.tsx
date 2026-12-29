@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
-import { LOW_STOCK_THRESHOLD_G, type Spool } from '../types/filament';
+import { LOW_STOCK_THRESHOLD_G, type PrinterRecord, type Spool } from '../types/filament';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
 
 interface LogPrintModalProps {
   open: boolean;
   spools: Spool[];
+  printers: PrinterRecord[];
   lowStockThreshold?: number;
   onClose: () => void;
-  onConfirmLog: (deductions: Array<{ spoolId: string; gramsUsed: number }>, note: string) => void;
+  onConfirmLog: (
+    deductions: Array<{ spoolId: string; gramsUsed: number }>,
+    note: string,
+    photoDataUrl?: string,
+    printerId?: string,
+  ) => void;
 }
 
 const FOCUS_RING =
@@ -17,18 +23,23 @@ const FOCUS_RING =
 export function LogPrintModal({
   open,
   spools,
+  printers,
   lowStockThreshold = LOW_STOCK_THRESHOLD_G,
   onClose,
   onConfirmLog,
 }: LogPrintModalProps) {
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
+  const [printerId, setPrinterId] = useState('');
+  const [photoDataUrl, setPhotoDataUrl] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setSelected({});
     setNote('');
+    setPrinterId('');
+    setPhotoDataUrl('');
     setError('');
   }, [open]);
 
@@ -78,8 +89,44 @@ export function LogPrintModal({
     onConfirmLog(
       validEntries.map((item) => ({ spoolId: item.spoolId, gramsUsed: item.grams })),
       note.trim(),
+      photoDataUrl || undefined,
+      printerId || undefined,
     );
     onClose();
+  };
+
+  const handlePhotoChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError('');
+    if (!file.type.startsWith('image/')) {
+      setError('Choose an image file.');
+      event.target.value = '';
+      return;
+    }
+
+    const imageUrl = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error('The selected image could not be opened.'));
+        image.src = imageUrl;
+      });
+      const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image processing is unavailable on this device.');
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      setPhotoDataUrl(canvas.toDataURL('image/jpeg', 0.78));
+    } catch (photoError) {
+      setError(photoError instanceof Error ? photoError.message : 'Could not load this image.');
+    } finally {
+      URL.revokeObjectURL(imageUrl);
+      event.target.value = '';
+    }
   };
 
   return (
@@ -125,6 +172,31 @@ export function LogPrintModal({
               placeholder="e.g., Gridfinity organizer tray"
               className="h-10 w-full rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] px-3 text-sm text-[var(--vault-ink)] placeholder:text-[var(--vault-muted)] focus:border-[var(--vault-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--vault-accent)]/25"
             />
+          </div>
+
+          {printers.length > 0 && (
+            <div className="mb-4">
+              <label htmlFor="print-printer" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+                Printer (optional)
+              </label>
+              <select id="print-printer" value={printerId} onChange={(event) => setPrinterId(event.target.value)} className="h-10 w-full rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] px-3 text-sm text-[var(--vault-ink)]">
+                <option value="">Not specified</option>
+                {printers.map((printer) => <option key={printer.id} value={printer.id}>{printer.name}</option>)}
+              </select>
+            </div>
+          )}
+
+          <div className="mb-4">
+            <label htmlFor="print-photo" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+              Print photo (optional)
+            </label>
+            <input id="print-photo" type="file" accept="image/*" capture="environment" onChange={handlePhotoChange} className="block w-full text-xs text-[var(--vault-secondary)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--vault-accent-soft)] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[var(--vault-accent)]" />
+            {photoDataUrl && (
+              <div className="mt-2 flex items-start gap-3">
+                <img src={photoDataUrl} alt="Selected print" className="h-24 w-24 rounded-lg object-cover" />
+                <button type="button" onClick={() => setPhotoDataUrl('')} className="rounded-lg px-2 py-1 text-xs font-medium text-[var(--vault-danger)] hover:bg-[var(--vault-danger-bg)]">Remove photo</button>
+              </div>
+            )}
           </div>
 
           <p className="mb-1.5 text-xs font-medium text-[var(--vault-secondary)]">Spools</p>
