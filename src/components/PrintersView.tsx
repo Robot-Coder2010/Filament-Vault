@@ -69,13 +69,6 @@ export function PrintersView({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={onOpenLogPrint}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[var(--vault-highlight)] px-4 text-sm font-semibold text-[var(--vault-highlight-ink)] transition-colors hover:bg-[var(--vault-highlight-hover)]"
-          >
-            Log print
-          </button>
-          <button
-            type="button"
             onClick={() => setAddingPrinter((value) => !value)}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--vault-band-muted)] px-4 text-sm font-semibold text-[var(--vault-band-ink)] transition-colors hover:bg-[var(--vault-band-alt)]"
           >
@@ -84,6 +77,18 @@ export function PrintersView({
           </button>
         </div>
       </section>
+
+      {/* Floating bottom-left Log print action button */}
+      <div className="fixed bottom-24 left-4 z-30 sm:left-6">
+        <button
+          type="button"
+          onClick={onOpenLogPrint}
+          className="inline-flex h-16 items-center justify-center gap-2 rounded-xl bg-[var(--vault-highlight)] px-5 text-base font-bold text-[var(--vault-highlight-ink)] shadow-lg transition-colors hover:bg-[var(--vault-highlight-hover)] active:scale-[0.98]"
+        >
+          <Plus className="h-6 w-6" strokeWidth={2.5} />
+          <span>Log print</span>
+        </button>
+      </div>
 
       {addingPrinter && (
         <form
