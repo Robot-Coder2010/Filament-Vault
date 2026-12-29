@@ -42,6 +42,7 @@ export interface Spool {
   claimedAt: string | null;
   receivedAt?: string | null;
   rfidUid?: string;
+  rfidUids?: string[];
   tagSource?: 'manual' | 'anycubic-ace' | 'bambu-rfid';
   updatedAt: string;
 }
@@ -97,6 +98,7 @@ export interface DraftSpoolPrefill {
   bedTempC: number;
   onWishlist?: boolean;
   rfidUid?: string;
+  rfidUids?: string[];
   tagSource?: 'manual' | 'anycubic-ace' | 'bambu-rfid';
   bannerTitle?: string;
   bannerSubtitle?: string;

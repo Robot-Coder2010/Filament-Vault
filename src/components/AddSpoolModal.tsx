@@ -7,8 +7,10 @@ import {
   type MaterialCategory,
   type Spool,
   type SpoolLocation,
+  type UidBinding,
 } from '../types/filament';
 import { clampWeight, inferMaterialCategory } from '../utils/storage';
+import { getSpoolForUid } from '../utils/nfc';
 import { ColorFromPhotoPicker } from './ColorFromPhotoPicker';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
 
@@ -22,14 +24,7 @@ interface AddSpoolModalProps {
   editingSpool?: Spool | null;
   prefill?: DraftSpoolPrefill | null;
   spools?: Spool[];
-  uidBindings?: Array<{
-    uid: string;
-    spoolId: string;
-    brand: string;
-    material: string;
-    colorName: string;
-    colorHex: string;
-  }>;
+  uidBindings?: UidBinding[];
   onAddBrand: (brand: string) => void;
   onAddMaterial: (material: string) => void;
   onAddLocation: (location: string) => void;
@@ -89,6 +84,7 @@ export function AddSpoolModal({
   const [bedTempC, setBedTempC] = useState('55');
   const [onWishlist, setOnWishlist] = useState(false);
   const [rfidUid, setRfidUid] = useState('');
+  const [rfidUids, setRfidUids] = useState<string[]>([]);
   const [tagSource, setTagSource] = useState<'manual' | 'anycubic-ace' | 'bambu-rfid'>('manual');
   const [error, setError] = useState('');
   const [nfcScanning, setNfcScanning] = useState(false);
@@ -118,6 +114,12 @@ export function AddSpoolModal({
       setBedTempC(String(editingSpool.bedTempC));
       setOnWishlist(editingSpool.onWishlist);
       setRfidUid(editingSpool.rfidUid ?? '');
+      setRfidUids([
+        ...new Set([
+          ...(editingSpool.rfidUids ?? []),
+          ...(editingSpool.rfidUid ? [editingSpool.rfidUid] : []),
+        ]),
+      ]);
       setTagSource(editingSpool.tagSource ?? 'manual');
     } else if (prefill) {
       setBrand(prefill.brand);
@@ -133,6 +135,12 @@ export function AddSpoolModal({
       setBedTempC(String(prefill.bedTempC));
       setOnWishlist(Boolean(prefill.onWishlist));
       setRfidUid(prefill.rfidUid ?? '');
+      setRfidUids([
+        ...new Set([
+          ...(prefill.rfidUids ?? []),
+          ...(prefill.rfidUid ? [prefill.rfidUid] : []),
+        ]),
+      ]);
       setTagSource(prefill.tagSource ?? 'manual');
     } else {
       setBrand(brands[0] ?? 'Bambu Lab');
@@ -148,6 +156,7 @@ export function AddSpoolModal({
       setBedTempC('55');
       setOnWishlist(false);
       setRfidUid('');
+      setRfidUids([]);
       setTagSource('manual');
     }
   }, [open, editingSpool, prefill]);
@@ -166,17 +175,20 @@ export function AddSpoolModal({
 
     const applyScannedTag = (uid: string, rawPayload?: string | null) => {
       setRfidUid(uid);
+      setRfidUids((prev) =>
+        prev.some((item) => item.toUpperCase() === uid.toUpperCase())
+          ? prev
+          : [...prev, uid],
+      );
       setTagSource('manual');
 
-      let matchedSpool = spools.find((spool) =>
-        spool.rfidUid?.toUpperCase() === uid.toUpperCase(),
-      );
+      let matchedSpool = getSpoolForUid(uid, spools, uidBindings);
 
       const binding = uidBindings.find((item) =>
         item.uid.toUpperCase() === uid.toUpperCase(),
       );
       if (!matchedSpool && binding) {
-        matchedSpool = spools.find((spool) => spool.id === binding.spoolId);
+        matchedSpool = spools.find((spool) => spool.id === binding.spoolId) ?? null;
       }
 
       if (!matchedSpool && rawPayload) {
@@ -214,6 +226,14 @@ export function AddSpoolModal({
         setLocation(matchedSpool.location);
         setNozzleTempC(String(matchedSpool.nozzleTempC));
         setBedTempC(String(matchedSpool.bedTempC));
+        setRfidUid(matchedSpool.rfidUid ?? uid);
+        setRfidUids([
+          ...new Set([
+            ...(matchedSpool.rfidUids ?? []),
+            ...(matchedSpool.rfidUid ? [matchedSpool.rfidUid] : []),
+            uid,
+          ]),
+        ]);
         setNfcMessage('Existing spool details loaded.');
       } else if (binding) {
         setBrand(binding.brand);
@@ -399,6 +419,11 @@ export function AddSpoolModal({
         bedTempC: Math.max(0, Math.min(130, parseInt(bedTempC, 10) || 55)),
         onWishlist,
         rfidUid: rfidUid.trim() || undefined,
+        rfidUids: rfidUids.length > 0
+          ? rfidUids.map((item) => item.trim().toUpperCase()).filter(Boolean)
+          : rfidUid.trim()
+            ? [rfidUid.trim().toUpperCase()]
+            : undefined,
         tagSource,
       },
       editingSpool?.id,
@@ -790,6 +815,16 @@ export function AddSpoolModal({
                   type="text"
                   value={rfidUid}
                   onChange={(e) => setRfidUid(e.target.value.toUpperCase())}
+                  onBlur={() => {
+                    const uid = rfidUid.trim().toUpperCase();
+                    if (uid) {
+                      setRfidUids((prev) =>
+                        prev.some((item) => item.toUpperCase() === uid)
+                          ? prev
+                          : [...prev, uid],
+                      );
+                    }
+                  }}
                   placeholder="Optional"
                   className={`${INPUT_CLASS} px-2.5 font-mono text-xs uppercase`}
                 />
@@ -811,6 +846,31 @@ export function AddSpoolModal({
                 <p className="mt-1.5 text-[11px] text-[var(--vault-secondary)]" role="status">
                   {nfcMessage}
                 </p>
+              )}
+              {rfidUids.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {rfidUids.map((uid) => (
+                    <span
+                      key={uid}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--vault-accent-border)] bg-[var(--vault-accent-soft)] px-2 py-1 font-mono text-[10px] text-[var(--vault-accent)]"
+                    >
+                      {uid}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRfidUids((prev) => prev.filter((item) => item !== uid));
+                          if (rfidUid === uid) {
+                            setRfidUid('');
+                          }
+                        }}
+                        aria-label={`Remove NFC tag ${uid}`}
+                        className="ml-0.5 font-sans text-xs leading-none"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
           </div>

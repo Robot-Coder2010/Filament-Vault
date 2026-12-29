@@ -8,6 +8,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { PrinterConfig, Spool } from '../types/filament';
+import { readPrinterJson } from '../utils/printerApi';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
 
 interface PrintersViewProps {
@@ -81,45 +82,6 @@ function isNeptune4MaxIdentity(payload: unknown): boolean {
     /elegoo.{0,20}neptune.{0,12}4/.test(text) ||
     /n4.{0,4}max/.test(text)
   );
-}
-
-declare global {
-  interface Window {
-    PrinterBridge?: {
-      getJson?: (url: string) => string;
-    };
-  }
-}
-
-async function readPrinterJson(url: string): Promise<{ ok: boolean; status: number; payload?: unknown; error?: string }> {
-  if (window.PrinterBridge?.getJson) {
-    const result = window.PrinterBridge.getJson(url);
-    if (result.startsWith('__NETWORK_ERROR:')) {
-      return { ok: false, status: 0, error: result.slice('__NETWORK_ERROR:'.length) };
-    }
-    if (result.startsWith('__HTTP_STATUS:')) {
-      const newline = result.indexOf('\n');
-      const status = Number(result.slice('__HTTP_STATUS:'.length, newline < 0 ? undefined : newline));
-      const body = newline >= 0 ? result.slice(newline + 1) : '';
-      try {
-        return { ok: status >= 200 && status < 300, status, payload: JSON.parse(body) };
-      } catch {
-        return { ok: false, status, error: 'Printer returned non-JSON data.' };
-      }
-    }
-  }
-
-  try {
-    const response = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!response.ok) return { ok: false, status: response.status, error: `HTTP ${response.status}` };
-    return { ok: true, status: response.status, payload: await response.json() };
-  } catch (error) {
-    return {
-      ok: false,
-      status: 0,
-      error: error instanceof Error ? error.message : 'Network request failed',
-    };
-  }
 }
 
 export function PrintersView({
@@ -221,7 +183,7 @@ export function PrintersView({
       }
     };
 
-    await Promise.all(Array.from({ length: 24 }, () => worker()));
+    await Promise.all(Array.from({ length: 8 }, () => worker()));
     return foundAddress;
   };
 
@@ -277,7 +239,7 @@ export function PrintersView({
     };
 
     void poll();
-    const intervalId = window.setInterval(poll, 10000);
+    const intervalId = window.setInterval(poll, 30000);
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);

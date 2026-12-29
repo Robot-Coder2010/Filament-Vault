@@ -27,7 +27,6 @@ interface AccountViewProps {
   materials: string[];
   lowStockThreshold: number;
   notificationsEnabled: boolean;
-  pushToken: string | null;
   onUpdateProfile: (next: UserProfile) => void;
   onToggleTheme: () => void;
   onChangePalette: (next: ColorPalette) => void;
@@ -61,7 +60,6 @@ export function AccountView({
   materials,
   lowStockThreshold,
   notificationsEnabled,
-  pushToken,
   onUpdateProfile,
   onToggleTheme,
   onChangePalette,
@@ -338,9 +336,7 @@ export function AccountView({
                   <p className="text-sm font-medium text-[var(--vault-ink)]">Notifications</p>
                   <p className="mt-0.5 text-xs leading-relaxed text-[var(--vault-secondary)]">
                     {notificationsEnabled
-                      ? pushToken
-                        ? 'Alerts enabled and push registered'
-                        : 'Alerts enabled'
+                      ? 'Alerts enabled'
                       : 'Low stock and print alerts'}
                   </p>
                 </div>

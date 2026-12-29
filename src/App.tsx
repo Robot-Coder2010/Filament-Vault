@@ -53,7 +53,6 @@ import {
   loadMaterials,
   loadNotificationsEnabled,
   loadNotificationPrompted,
-  loadPushToken,
   loadPrinterConfig,
   loadPrintLogs,
   loadProfile,
@@ -66,7 +65,6 @@ import {
   saveMaterials,
   saveNotificationsEnabled,
   saveNotificationPrompted,
-  savePushToken,
   savePrinterConfig,
   savePrintLogs,
   saveProfile,
@@ -80,6 +78,7 @@ import {
   enableNotifications,
   sendLocalNotification,
 } from './utils/notifications';
+import { readPrinterJson } from './utils/printerApi';
 
 type PageView = NavTab | 'wishlist';
 type LocationFilter = 'All' | SpoolLocation;
@@ -95,40 +94,6 @@ const PAGE_RANK: Record<PageView, number> = {
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vault-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--vault-canvas)]';
 
-declare global {
-  interface Window {
-    PrinterBridge?: {
-      getJson?: (url: string) => string;
-    };
-  }
-}
-
-async function readPrinterJson(url: string): Promise<{ ok: boolean; payload?: unknown }> {
-  if (window.PrinterBridge?.getJson) {
-    const result = window.PrinterBridge.getJson(url);
-    if (result.startsWith('__HTTP_STATUS:')) {
-      const newline = result.indexOf('\n');
-      const status = Number(result.slice('__HTTP_STATUS:'.length, newline < 0 ? undefined : newline));
-      const body = newline >= 0 ? result.slice(newline + 1) : '';
-      if (status >= 200 && status < 300) {
-        try {
-          return { ok: true, payload: JSON.parse(body) };
-        } catch {
-          return { ok: false };
-        }
-      }
-    }
-    return { ok: false };
-  }
-  try {
-    const response = await fetch(url, { headers: { Accept: 'application/json' } });
-    return response.ok
-      ? { ok: true, payload: await response.json() }
-      : { ok: false };
-  } catch {
-    return { ok: false };
-  }
-}
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
@@ -153,7 +118,6 @@ export default function App() {
   const [printerConfig, setPrinterConfig] = useState<PrinterConfig>(() => loadPrinterConfig());
   const [pendingPrintAlert, setPendingPrintAlert] = useState<PendingPrintAlert | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => loadNotificationsEnabled());
-  const [pushToken, setPushToken] = useState<string | null>(() => loadPushToken());
 
   const [currentView, setCurrentView] = useState<PageView>('inventory');
   const [slideDir, setSlideDir] = useState<'right' | 'left' | null>(null);
@@ -176,6 +140,7 @@ export default function App() {
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pageSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useLayoutEffect(() => {
     applyPaletteToDocument(palette, theme);
@@ -215,28 +180,6 @@ export default function App() {
 
   useEffect(() => {
     if (!notificationsEnabled) return;
-
-    const handlePushRegistered = (event: Event) => {
-      const customEvent = event as CustomEvent<{ token: string }>;
-      if (!customEvent.detail?.token) return;
-      setPushToken(customEvent.detail.token);
-      savePushToken(customEvent.detail.token);
-    };
-    const handlePushError = (event: Event) => {
-      const customEvent = event as CustomEvent<{ message?: string }>;
-      showToast(customEvent.detail?.message || 'Push notification registration failed.');
-    };
-
-    window.addEventListener('filamentVaultPushRegistered', handlePushRegistered);
-    window.addEventListener('filamentVaultPushError', handlePushError);
-    return () => {
-      window.removeEventListener('filamentVaultPushRegistered', handlePushRegistered);
-      window.removeEventListener('filamentVaultPushError', handlePushError);
-    };
-  }, [notificationsEnabled]);
-
-  useEffect(() => {
-    if (!notificationsEnabled) return;
     const lowStockSpools = spools.filter((spool) => isLowStock(spool, lowStockThreshold));
     if (lowStockSpools.length === 0) {
       window.sessionStorage.removeItem('filamentvault-low-stock-notified');
@@ -255,94 +198,38 @@ export default function App() {
     );
   }, [notificationsEnabled, spools, lowStockThreshold]);
 
-  useEffect(() => {
-    if (!printerConfig.autoDiscover) return;
-    if (!printerConfig.ipAddress) return;
-    let cancelled = false;
-    let discoveryRunning = false;
-    let lastDiscoveryAt = 0;
-
-    const discoverPrinter = async () => {
-      if (discoveryRunning || cancelled) return;
-      discoveryRunning = true;
-      const match = printerConfig.ipAddress.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\./);
-      const prefixes = match ? [match[1]] : ['192.168.1', '192.168.0', '10.0.0'];
-      const queue = [...new Set(prefixes.flatMap((prefix) =>
-        Array.from({ length: 254 }, (_, index) => `${prefix}.${index + 1}`),
-      ))];
-      let stopped = false;
-
-      const worker = async () => {
-        while (!stopped && !cancelled) {
-          const candidate = queue.shift();
-          if (!candidate) return;
-          const controller = new AbortController();
-          const timeoutId = window.setTimeout(() => controller.abort(), 650);
-          try {
-            for (const probePort of [printerConfig.port || '7125', '80']) {
-              const result = await readPrinterJson(`http://${candidate}:${probePort}/printer/info`);
-              if (!result.ok) continue;
-              const payload = result.payload;
-              const text = JSON.stringify(payload).toLowerCase();
-              if (
-                /neptune.{0,20}4.{0,12}max/.test(text) ||
-                /n4.{0,4}max/.test(text) ||
-                text.includes('klipper') ||
-                text.includes('moonraker')
-              ) {
-                stopped = true;
-                setPrinterConfig((prev) => ({
-                  ...prev,
-                  ipAddress: candidate,
-                  port: probePort,
-                  lastSavedAt: new Date().toISOString(),
-                }));
-                showToast(`Printer found at ${candidate}.`);
-                return;
-              }
-            }
-          } catch {
-            // Continue scanning.
-          } finally {
-            window.clearTimeout(timeoutId);
-          }
-        }
-      };
-
-      await Promise.all(Array.from({ length: 24 }, () => worker()));
-      discoveryRunning = false;
-    };
-
-    const normalizedEndpoint = printerConfig.pollingEndpoint.startsWith('/')
-      ? printerConfig.pollingEndpoint
-      : `/${printerConfig.pollingEndpoint}`;
-    const pollUrl = `http://${printerConfig.ipAddress}:${printerConfig.port || '7125'}${normalizedEndpoint}`;
-
-    const poll = async () => {
-      try {
-        await readPrinterJson(pollUrl);
-      } catch {
-        const now = Date.now();
-        if (now - lastDiscoveryAt >= 60000) {
-          lastDiscoveryAt = now;
-          void discoverPrinter();
-        }
-      }
-    };
-
-    void poll();
-    const intervalId = window.setInterval(poll, 10000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-    };
-  }, [printerConfig]);
-
   const navigateTo = (next: PageView) => {
     if (next === currentView) return;
     scrollPositionsRef.current[currentView] = window.scrollY;
     setSlideDir(PAGE_RANK[next] > PAGE_RANK[currentView] ? 'right' : 'left');
     setCurrentView(next);
+  };
+
+  const handlePageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    const touch = event.touches[0];
+    pageSwipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handlePageTouchEnd = (event: React.TouchEvent<HTMLElement>) => {
+    const start = pageSwipeStartRef.current;
+    pageSwipeStartRef.current = null;
+    if (!start) return;
+
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    if (Math.abs(deltaX) < 65 || Math.abs(deltaX) <= Math.abs(deltaY) * 1.25) return;
+
+    const tabOrder: PageView[] =
+      currentView === 'wishlist'
+        ? ['account', 'wishlist']
+        : ['inventory', 'printers', 'account'];
+    const currentIndex = tabOrder.indexOf(currentView);
+    if (deltaX < 0 && currentIndex >= 0 && currentIndex < tabOrder.length - 1) {
+      navigateTo(tabOrder[currentIndex + 1]);
+    } else if (deltaX > 0 && currentIndex > 0) {
+      navigateTo(tabOrder[currentIndex - 1]);
+    }
   };
 
   const navTab: NavTab = currentView === 'wishlist' ? 'account' : currentView;
@@ -589,6 +476,14 @@ export default function App() {
     existingId?: string,
   ) => {
     const now = new Date().toISOString();
+    let savedSpoolId = existingId;
+    const boundUids = [
+      ...(data.rfidUids ?? []),
+      ...(data.rfidUid ? [data.rfidUid] : []),
+    ]
+      .map((uid) => uid.trim().toUpperCase())
+      .filter(Boolean)
+      .filter((uid, index, all) => all.indexOf(uid) === index);
     if (existingId) {
       setSpools((prev) =>
         prev.map((s) =>
@@ -604,8 +499,30 @@ export default function App() {
         claimedAt: null,
         updatedAt: now,
       };
+      savedSpoolId = newSpool.id;
       setSpools((prev) => [newSpool, ...prev]);
       showToast(`Added ${data.brand} ${data.material} (${data.colorName}).`);
+    }
+    if (savedSpoolId) {
+      setUidBindings((prev) => {
+        const next = prev.filter((binding) =>
+          binding.spoolId !== savedSpoolId &&
+          !boundUids.includes(binding.uid.toUpperCase()),
+        );
+        for (const uid of boundUids) {
+          next.unshift({
+            uid,
+            presetId: `custom-${uid}`,
+            spoolId: savedSpoolId,
+            brand: data.brand,
+            material: data.material,
+            colorName: data.colorName,
+            colorHex: data.colorHex,
+            boundAt: now,
+          });
+        }
+        return next;
+      });
     }
     setEditingSpool(null);
     setPrefillDraft(null);
@@ -718,6 +635,7 @@ export default function App() {
       claimedBy: null,
       claimedAt: null,
       rfidUid: uid,
+      rfidUids: [uid],
       tagSource: 'manual',
       updatedAt: now,
     };
@@ -933,7 +851,11 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-5xl flex-1 scroll-pb-[280px] px-4 pt-[calc(env(safe-area-inset-top)+32px)] sm:scroll-pb-64 sm:px-6 sm:pt-[calc(env(safe-area-inset-top)+40px)]">
+      <main
+        onTouchStart={handlePageTouchStart}
+        onTouchEnd={handlePageTouchEnd}
+        className="mx-auto w-full max-w-5xl flex-1 scroll-pb-[280px] px-4 pt-[calc(env(safe-area-inset-top)+32px)] sm:scroll-pb-64 sm:px-6 sm:pt-[calc(env(safe-area-inset-top)+40px)]"
+      >
         <div key={currentView} className={slideAnimationClass}>
           {currentView === 'inventory' ? (
             <div className="pb-[280px] sm:pb-64">
@@ -1164,7 +1086,6 @@ export default function App() {
               materials={materials}
               lowStockThreshold={lowStockThreshold}
               notificationsEnabled={notificationsEnabled}
-              pushToken={pushToken}
               onUpdateProfile={(next) => {
                 setProfile(next);
                 showToast('Name saved.');

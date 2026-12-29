@@ -9,6 +9,7 @@ import {
   type UidBinding,
   type UserProfile,
 } from '../types/filament';
+import { normalizeRfidUids } from './nfc';
 
 const SPOOLS_KEY = 'filamentvault_spools_v1';
 const BINDINGS_KEY = 'filamentvault_uid_bindings_v1';
@@ -20,7 +21,6 @@ const PRINTER_CONFIG_KEY = 'filamentvault_printer_v1';
 const PROFILE_KEY = 'filamentvault_profile_v1';
 const THRESHOLD_KEY = 'filamentvault_low_threshold_v1';
 const NOTIFICATIONS_KEY = 'filamentvault_notifications_v1';
-const PUSH_TOKEN_KEY = 'filamentvault_push_token_v1';
 const NOTIFICATION_PROMPT_KEY = 'filamentvault_notification_prompted_v1';
 // v2 key ensures Dark Mode is now the default even for existing preview sessions
 const THEME_KEY = 'filamentvault_theme_v2';
@@ -153,10 +153,15 @@ export function loadSpools(): Spool[] {
     if (!raw) return INITIAL_SPOOLS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return INITIAL_SPOOLS;
-    return (parsed as Spool[]).map((spool) => ({
-      ...spool,
-      location: migrateLegacyAmsLocation(spool.location || 'Shelf'),
-    }));
+    return (parsed as Spool[]).map((spool) => {
+      const rfidUids = normalizeRfidUids(spool.rfidUid, spool.rfidUids);
+      return {
+        ...spool,
+        location: migrateLegacyAmsLocation(spool.location || 'Shelf'),
+        rfidUid: rfidUids[0],
+        rfidUids,
+      };
+    });
   } catch {
     return INITIAL_SPOOLS;
   }
@@ -164,7 +169,15 @@ export function loadSpools(): Spool[] {
 
 export function saveSpools(spools: Spool[]): void {
   try {
-    window.localStorage.setItem(SPOOLS_KEY, JSON.stringify(spools));
+    const normalized = spools.map((spool) => {
+      const rfidUids = normalizeRfidUids(spool.rfidUid, spool.rfidUids);
+      return {
+        ...spool,
+        rfidUid: rfidUids[0],
+        rfidUids,
+      };
+    });
+    window.localStorage.setItem(SPOOLS_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore storage quota errors in restricted browsing contexts
   }
@@ -263,22 +276,6 @@ export function loadNotificationsEnabled(): boolean {
 export function saveNotificationsEnabled(enabled: boolean): void {
   try {
     window.localStorage.setItem(NOTIFICATIONS_KEY, enabled ? 'true' : 'false');
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-export function loadPushToken(): string | null {
-  try {
-    return window.localStorage.getItem(PUSH_TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function savePushToken(token: string): void {
-  try {
-    window.localStorage.setItem(PUSH_TOKEN_KEY, token);
   } catch {
     // Ignore storage errors
   }

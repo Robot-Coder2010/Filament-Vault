@@ -18,11 +18,14 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCallback {
     private static final String TAG = "FilamentVaultNFC";
     private NfcAdapter nfcAdapter;
     private String pendingWritePayload = null;
+    private final ExecutorService printerExecutor = Executors.newFixedThreadPool(8);
 
     private void setLauncherThemeIcon(String mode, String preset) {
         if (mode == null) mode = "light";
@@ -163,6 +166,19 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
                     } finally {
                         if (connection != null) connection.disconnect();
                     }
+                }
+
+                @JavascriptInterface
+                public void getJsonAsync(String urlString) {
+                    printerExecutor.execute(() -> {
+                        String result = getJson(urlString);
+                        if (getBridge() == null || getBridge().getWebView() == null) return;
+                        String escapedUrl = jsonEscape(urlString);
+                        String escapedResult = jsonEscape(result);
+                        String js = "window.dispatchEvent(new CustomEvent('printerBridgeResult',{detail:{url:" +
+                            escapedUrl + ",result:" + escapedResult + "}}));";
+                        runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+                    });
                 }
             }, "PrinterBridge");
         }

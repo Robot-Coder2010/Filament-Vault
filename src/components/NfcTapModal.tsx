@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Edit3,
   Nfc,
   Radio,
   RefreshCw,
@@ -22,6 +21,7 @@ import {
   type UidBinding,
 } from '../types/filament';
 import { generateRandomRfidUid, inferMaterialCategory } from '../utils/storage';
+import { getSpoolForUid } from '../utils/nfc';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
 
 type NfcTab = 'scan' | 'write' | 'bind';
@@ -251,9 +251,7 @@ export function NfcTapModal({
         }
       }
 
-      const spoolByUid = spools.find((spool) =>
-        spool.rfidUid?.toUpperCase() === uid.toUpperCase(),
-      );
+      const spoolByUid = getSpoolForUid(uid, spools, uidBindings);
       const existingBinding = uidBindings.find(
         (binding) => binding.uid.toUpperCase() === uid.toUpperCase(),
       );
@@ -340,11 +338,6 @@ export function NfcTapModal({
     setActiveTab('bind');
   };
 
-  const handleManualTestScan = () => {
-    const testUid = generateRandomRfidUid();
-    processScannedTag(testUid, null);
-  };
-
   const handleSaveBinding = (e: React.FormEvent) => {
     e.preventDefault();
     if (!scannedUid) return;
@@ -409,6 +402,7 @@ export function NfcTapModal({
       nozzleTempC: 220,
       bedTempC: 55,
       rfidUid: finderResult.uid,
+      rfidUids: [finderResult.uid],
       tagSource: 'manual',
       bannerTitle: `NFC Tag Read (${finderResult.uid})`,
       bannerSubtitle: 'Unknown spool - set up this filament',
@@ -552,16 +546,6 @@ export function NfcTapModal({
               </div>
             )}
 
-            <div className="mt-6 flex w-full flex-col gap-2 border-t border-[var(--vault-border)] pt-4">
-              <button
-                type="button"
-                onClick={handleManualTestScan}
-                className={`flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-subtle)] py-2.5 text-xs font-medium text-[var(--vault-ink)] hover:bg-[var(--vault-surface)] ${FOCUS_RING}`}
-              >
-                <Edit3 className="h-3.5 w-3.5 text-[var(--vault-accent)]" />
-                Manual Tag UID Entry
-              </button>
-            </div>
           </div>
         )}
 

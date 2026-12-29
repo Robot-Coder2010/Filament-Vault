@@ -3,7 +3,6 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 
 export interface NotificationStatus {
   enabled: boolean;
-  pushToken: string | null;
   message: string;
 }
 
@@ -14,7 +13,6 @@ export async function enableNotifications(): Promise<NotificationStatus> {
         const permission = await Notification.requestPermission();
         return {
           enabled: permission === 'granted',
-          pushToken: null,
           message: permission === 'granted'
             ? 'Browser notifications enabled.'
             : 'Notification permission was not granted.',
@@ -22,7 +20,6 @@ export async function enableNotifications(): Promise<NotificationStatus> {
       }
       return {
         enabled: false,
-        pushToken: null,
         message: 'Notifications are not supported by this browser.',
       };
     }
@@ -32,7 +29,6 @@ export async function enableNotifications(): Promise<NotificationStatus> {
     if (localResult.display !== 'granted') {
       return {
         enabled: false,
-        pushToken: null,
         message: 'Notification permission was not granted.',
       };
     }
@@ -49,13 +45,11 @@ export async function enableNotifications(): Promise<NotificationStatus> {
     // Local notifications must still work without google-services.json.
     return {
       enabled: true,
-      pushToken: null,
       message: 'Local notifications enabled.',
     };
   } catch (error) {
     return {
       enabled: false,
-      pushToken: null,
       message: error instanceof Error
         ? `Notifications could not be enabled: ${error.message}`
         : 'Notifications could not be enabled.',
