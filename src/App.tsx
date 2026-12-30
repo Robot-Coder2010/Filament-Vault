@@ -1080,26 +1080,39 @@ export default function App() {
 
       {/* Inventory floating actions */}
       {currentView === 'inventory' && (
-        <div className="fixed bottom-24 left-4 right-4 z-30 flex flex-row items-end justify-end gap-2.5 sm:left-auto sm:right-6 sm:gap-3">
+        <div className="fixed bottom-24 left-4 right-4 z-30 flex flex-row items-end justify-end gap-2 sm:left-auto sm:right-6 sm:gap-2.5">
           <button
             type="button"
             onClick={() => {
               setNfcMode('find');
               setNfcOpen(true);
             }}
-            className={`animate-fab-slide-in inline-flex h-16 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-fab-top)] px-5 text-base font-bold text-[var(--vault-fab-top-ink)] shadow-lg transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+            className={`animate-fab-slide-in inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-fab-top)] px-4 text-sm font-semibold text-[var(--vault-fab-top-ink)] shadow-lg transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] ${FOCUS_RING}`}
           >
-            <Nfc className="h-6 w-6" strokeWidth={2.5} />
+            <Nfc className="h-5 w-5" strokeWidth={2.5} />
             <span>Find spool</span>
           </button>
 
           <button
             type="button"
             onClick={openAddManual}
-            className={`animate-fab-slide-in inline-flex h-16 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-fab-bottom)] px-5 text-base font-bold text-[var(--vault-fab-bottom-ink)] shadow-lg transition-colors hover:bg-[var(--vault-fab-bottom-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+            className={`animate-fab-slide-in inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-fab-bottom)] px-4 text-sm font-semibold text-[var(--vault-fab-bottom-ink)] shadow-lg transition-colors hover:bg-[var(--vault-fab-bottom-hover)] active:scale-[0.98] ${FOCUS_RING}`}
           >
-            <Plus className="h-6 w-6" strokeWidth={2.5} />
+            <Plus className="h-5 w-5" strokeWidth={2.5} />
             <span>Add spool</span>
+          </button>
+        </div>
+      )}
+
+      {currentView === 'printers' && (
+        <div className="fixed bottom-24 left-4 right-4 z-30 flex flex-row items-end justify-end sm:left-auto sm:right-6">
+          <button
+            type="button"
+            onClick={() => setLogPrintOpen(true)}
+            className={`animate-fab-slide-in inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-highlight)] px-4 text-sm font-semibold text-[var(--vault-highlight-ink)] shadow-lg transition-colors hover:bg-[var(--vault-highlight-hover)] active:scale-[0.98] ${FOCUS_RING}`}
+          >
+            <Plus className="h-5 w-5" strokeWidth={2.5} />
+            <span>Log print</span>
           </button>
         </div>
       )}
