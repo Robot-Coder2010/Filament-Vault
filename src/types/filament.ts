@@ -20,10 +20,6 @@ export const MATERIAL_CATEGORIES: readonly MaterialCategory[] = [
 
 export const LOW_STOCK_THRESHOLD_G = 200;
 
-export interface UserProfile {
-  displayName: string;
-}
-
 export interface Spool {
   id: string;
   brand: string;

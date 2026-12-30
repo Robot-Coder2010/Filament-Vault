@@ -34,13 +34,11 @@ import {
   type SpoolLocation,
   type SpoolPreset,
   type UidBinding,
-  type UserProfile,
 } from './types/filament';
 import {
   clampWeight,
   DEFAULT_LOCATIONS,
   DEFAULT_PRINTER_CONFIG,
-  DEFAULT_PROFILE,
   formatKg,
   generateId,
   isLowStock,
@@ -52,7 +50,6 @@ import {
   loadNotificationPrompted,
   loadPrinters,
   loadPrintLogs,
-  loadProfile,
   loadSpools,
   loadTheme,
   loadUidBindings,
@@ -64,7 +61,6 @@ import {
   saveNotificationPrompted,
   savePrinters,
   savePrintLogs,
-  saveProfile,
   saveSpools,
   saveTheme,
   saveUidBindings,
@@ -94,7 +90,6 @@ const FOCUS_RING =
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [palette, setPalette] = useState<ColorPalette>(() => loadSavedPalette());
-  const [profile, setProfile] = useState<UserProfile>(() => loadProfile());
   const [locations, setLocations] = useState<string[]>(() => loadLocations());
   const [spools, setSpools] = useState<Spool[]>(() => {
     const initialLocations = loadLocations();
@@ -155,7 +150,6 @@ export default function App() {
   useEffect(() => { saveMaterials(materials); }, [materials]);
   useEffect(() => { saveLocations(locations); }, [locations]);
   useEffect(() => { savePrinters(printers); }, [printers]);
-  useEffect(() => { saveProfile(profile); }, [profile]);
   useEffect(() => { saveLowStockThreshold(lowStockThreshold); }, [lowStockThreshold]);
 
   useEffect(() => {
@@ -700,7 +694,7 @@ export default function App() {
       return `- ${s.brand} ${s.material} — ${s.colorName} (${s.capacityGrams}g spool, ${tag})${claim}`;
     };
 
-    const lines = [`${profile.displayName}'s FilamentVault Wishlist`];
+    const lines = ['My FilamentVault Wishlist'];
     if (runningLow.length > 0) {
       lines.push('', 'Running Low / Needed Soon:');
       runningLow.forEach((s) => lines.push(formatLine(s, `${s.weightGrams}g left`)));
@@ -728,7 +722,6 @@ export default function App() {
   const handleExportJson = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
-      profile,
       locations,
       brands,
       materials,
@@ -1017,7 +1010,6 @@ export default function App() {
             />
           ) : currentView === 'account' ? (
             <AccountView
-              profile={profile}
               theme={theme}
               palette={palette}
               spools={spools}
@@ -1026,10 +1018,6 @@ export default function App() {
               materials={materials}
               lowStockThreshold={lowStockThreshold}
               notificationsEnabled={notificationsEnabled}
-              onUpdateProfile={(next) => {
-                setProfile(next);
-                showToast('Name saved.');
-              }}
               onToggleTheme={toggleTheme}
               onChangePalette={setPalette}
               onCopyPalette={handleCopyPalette}

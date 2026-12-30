@@ -244,6 +244,12 @@ export function deriveThemeVars(rawPalette: ColorPalette, mode: ThemeMode): Reco
     const ink = deepInk;
     const secondary = ensureReadableOn(mixHex(p.deep, p.mist, 0.25), canvas, brightInk, deepInk);
     const muted = ensureReadableOn(p.mist, canvas, brightInk, deepInk);
+    const lightBand = mixHex(deepBand, canvas, 0.82);
+    const lightBandAlt = mixHex(deepBandAlt, canvas, 0.88);
+    const lightBandInk = ensureReadableOn(deepInk, lightBand, brightInk, deepInk);
+    const lightBandAltInk = ensureReadableOn(deepInk, lightBandAlt, brightInk, deepInk);
+    const lightBandSub = ensureReadableOn(mixHex(p.deep, p.mist, 0.25), lightBand, brightInk, deepInk);
+    const lightBandAltSub = ensureReadableOn(mixHex(p.deep, p.mist, 0.25), lightBandAlt, brightInk, deepInk);
     const highlightText = ensureReadableOn(p.vivid, surface, brightInk, mixHex(p.vivid, p.mid, 0.45));
     const accentText = ensureReadableOn(p.deep, canvas, brightInk, deepInk);
 
@@ -272,22 +278,22 @@ export function deriveThemeVars(rawPalette: ColorPalette, mode: ThemeMode): Reco
       '--vault-muted': muted,
 
       // Primary Hero & Alternate Bands
-      '--vault-band': deepBand,
-      '--vault-band-ink': bandInk,
-      '--vault-band-sub': bandSub,
-      '--vault-band-muted': bandMuted,
-      '--vault-band-border': withAlpha(p.mist, 0.45),
+      '--vault-band': lightBand,
+      '--vault-band-ink': lightBandInk,
+      '--vault-band-sub': lightBandSub,
+      '--vault-band-muted': ensureReadableOn(effectiveMistTint, lightBand, brightInk, deepInk),
+      '--vault-band-border': withAlpha(p.deep, 0.25),
 
-      '--vault-band-alt': deepBandAlt,
-      '--vault-band-alt-ink': bandAltInk,
-      '--vault-band-alt-sub': bandAltSub,
-      '--vault-band-alt-muted': bandAltMuted,
+      '--vault-band-alt': lightBandAlt,
+      '--vault-band-alt-ink': lightBandAltInk,
+      '--vault-band-alt-sub': lightBandAltSub,
+      '--vault-band-alt-muted': ensureReadableOn(effectiveMistTint, lightBandAlt, brightInk, deepInk),
 
       // Bottom Pill Nav & Toast Shell
-      '--vault-nav-bg': deepBandAlt,
-      '--vault-nav-border': withAlpha(p.mist, 0.55),
-      '--vault-nav-ink': bandAltSub,
-      '--vault-nav-ink-hover': bandAltInk,
+      '--vault-nav-bg': lightBandAlt,
+      '--vault-nav-border': withAlpha(p.deep, 0.3),
+      '--vault-nav-ink': lightBandAltSub,
+      '--vault-nav-ink-hover': lightBandAltInk,
       '--vault-nav-pill': p.vivid,
       '--vault-nav-pill-ink': vividInk,
 

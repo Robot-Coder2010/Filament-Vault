@@ -8,7 +8,6 @@ import {
   type PrintLogEntry,
   type Spool,
   type UidBinding,
-  type UserProfile,
 } from '../types/filament';
 import { normalizeRfidUids } from './nfc';
 
@@ -20,7 +19,6 @@ const MATERIALS_KEY = 'filamentvault_materials_v1';
 const LOCATIONS_KEY = 'filamentvault_locations_v1';
 const PRINTER_CONFIG_KEY = 'filamentvault_printer_v1';
 const PRINTERS_KEY = 'filamentvault_printers_v1';
-const PROFILE_KEY = 'filamentvault_profile_v1';
 const THRESHOLD_KEY = 'filamentvault_low_threshold_v1';
 const NOTIFICATIONS_KEY = 'filamentvault_notifications_v1';
 const NOTIFICATION_PROMPT_KEY = 'filamentvault_notification_prompted_v1';
@@ -53,10 +51,6 @@ export const DEFAULT_MATERIALS: string[] = [
 ];
 
 export const DEFAULT_LOCATIONS: string[] = [...DEFAULT_SPOOL_LOCATIONS];
-
-export const DEFAULT_PROFILE: UserProfile = {
-  displayName: 'Maker',
-};
 
 function mergeUnique(base: string[], extra: string[]): string[] {
   const seen = new Set<string>();
@@ -218,30 +212,6 @@ export function loadPrintLogs(): PrintLogEntry[] {
 export function savePrintLogs(logs: PrintLogEntry[]): void {
   try {
     window.localStorage.setItem(LOGS_KEY, JSON.stringify(logs.slice(0, 30)));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-export function loadProfile(): UserProfile {
-  try {
-    const raw = window.localStorage.getItem(PROFILE_KEY);
-    if (!raw) return DEFAULT_PROFILE;
-    const parsed = JSON.parse(raw) as Partial<UserProfile>;
-    return {
-      displayName:
-        typeof parsed.displayName === 'string' && parsed.displayName.trim()
-          ? parsed.displayName
-          : DEFAULT_PROFILE.displayName,
-    };
-  } catch {
-    return DEFAULT_PROFILE;
-  }
-}
-
-export function saveProfile(profile: UserProfile): void {
-  try {
-    window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   } catch {
     // Ignore storage errors
   }

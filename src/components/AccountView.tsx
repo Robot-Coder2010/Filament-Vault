@@ -11,14 +11,13 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
-import type { Spool, UserProfile } from '../types/filament';
+import type { Spool } from '../types/filament';
 import type { ColorPalette } from '../theme/palette';
 import { isLowStock, type ThemeMode } from '../utils/storage';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
 import { PaletteEditor } from './PaletteEditor';
 
 interface AccountViewProps {
-  profile: UserProfile;
   theme: ThemeMode;
   palette: ColorPalette;
   spools: Spool[];
@@ -27,7 +26,6 @@ interface AccountViewProps {
   materials: string[];
   lowStockThreshold: number;
   notificationsEnabled: boolean;
-  onUpdateProfile: (next: UserProfile) => void;
   onToggleTheme: () => void;
   onChangePalette: (next: ColorPalette) => void;
   onCopyPalette: () => void;
@@ -51,7 +49,6 @@ const INPUT_CLASS =
   'h-10 min-w-0 rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] px-3 text-sm text-[var(--vault-ink)] placeholder:text-[var(--vault-muted)] focus:border-[var(--vault-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--vault-accent)]/25';
 
 export function AccountView({
-  profile,
   theme,
   palette,
   spools,
@@ -60,7 +57,6 @@ export function AccountView({
   materials,
   lowStockThreshold,
   notificationsEnabled,
-  onUpdateProfile,
   onToggleTheme,
   onChangePalette,
   onCopyPalette,
@@ -76,9 +72,6 @@ export function AccountView({
   onExportJson,
   onClearVaultData,
 }: AccountViewProps) {
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [nameInput, setNameInput] = useState(profile.displayName);
-
   const [newLocation, setNewLocation] = useState('');
   const [newBrand, setNewBrand] = useState('');
   const [newMaterial, setNewMaterial] = useState('');
@@ -91,14 +84,6 @@ export function AccountView({
   const claimedCount = wishlistItems.filter((s) => Boolean(s.claimedAt)).length;
 
   const isDark = theme === 'dark';
-
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    onUpdateProfile({
-      displayName: nameInput.trim() || 'Maker',
-    });
-    setEditingProfile(false);
-  };
 
   const handleAddLocationSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -126,56 +111,8 @@ export function AccountView({
 
   return (
     <div className="mx-auto max-w-4xl pb-32">
-      {/* Compact Profile Bar (single user, no email or local storage note) */}
-      <section className="flex items-center justify-between gap-4 rounded-xl border-b-2 border-[var(--vault-highlight)] bg-[var(--vault-band-alt)] px-5 py-4 text-[var(--vault-band-alt-ink)] sm:px-6">
-        {editingProfile ? (
-          <form onSubmit={handleSaveProfile} className="flex w-full items-center gap-2">
-            <label htmlFor="profile-display-name" className="sr-only">
-              Display name
-            </label>
-            <input
-              id="profile-display-name"
-              type="text"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              placeholder="Your name"
-              autoFocus
-              className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--vault-band-border)] bg-[var(--vault-surface)] px-3 text-sm text-[var(--vault-ink)] placeholder:text-[var(--vault-muted)] focus:border-[var(--vault-highlight)] focus:outline-none focus:ring-2 focus:ring-[var(--vault-highlight)]/30"
-            />
-            <button
-              type="submit"
-              className={`h-9 shrink-0 rounded-lg bg-[var(--vault-highlight)] px-3.5 text-xs font-semibold text-[var(--vault-highlight-ink)] transition-colors hover:bg-[var(--vault-highlight-hover)] ${FOCUS_RING}`}
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingProfile(false);
-                setNameInput(profile.displayName);
-              }}
-              className={`h-9 shrink-0 rounded-lg border border-[var(--vault-band-border)] px-3 text-xs font-medium text-[var(--vault-band-alt-sub)] transition-colors hover:bg-[var(--vault-band)] ${FOCUS_RING}`}
-            >
-              Cancel
-            </button>
-          </form>
-        ) : (
-          <>
-            <h1 className="min-w-0 truncate text-lg font-semibold tracking-tight text-[var(--vault-band-alt-ink)] sm:text-xl">
-              {profile.displayName}
-            </h1>
-            <button
-              type="button"
-              onClick={() => {
-                setNameInput(profile.displayName);
-                setEditingProfile(true);
-              }}
-              className={`h-8 shrink-0 rounded-lg border border-[var(--vault-band-border)] bg-[var(--vault-band)] px-3 text-xs font-semibold text-[var(--vault-band-ink)] transition-colors hover:opacity-90 ${FOCUS_RING}`}
-            >
-              Rename
-            </button>
-          </>
-        )}
+      <section className="rounded-xl border-b-2 border-[var(--vault-highlight)] bg-[var(--vault-band-alt)] px-5 py-4 text-[var(--vault-band-alt-ink)] sm:px-6">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Account</h1>
       </section>
 
       {/* Primary Focal Section: Gift Wishlist Color Band */}
