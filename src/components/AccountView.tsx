@@ -474,6 +474,10 @@ export function AccountView({
           </div>
         </div>
       </section>
+
+      <div className="mt-6 text-center font-mono text-xs font-semibold text-[var(--vault-accent)]">
+        v0.1.0
+      </div>
     </div>
   );
 }

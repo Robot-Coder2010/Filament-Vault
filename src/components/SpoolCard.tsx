@@ -193,20 +193,13 @@ export function SpoolCard({
           <div className="mt-2.5 flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] font-mono tabular-nums text-[var(--vault-muted)]">
               <span>{spool.nozzleTempC}°C / {spool.bedTempC}°C</span>
-              <span aria-hidden="true">·</span>
-              {(spool.rfidUids?.length ?? 0) > 0 || spool.rfidUid ? (
-                <span className="truncate text-[var(--vault-secondary)]">
-                  NFC {(spool.rfidUids?.length ?? (spool.rfidUid ? 1 : 0))}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 uppercase">
-                  <span
-                    className="inline-block h-2 w-2 rounded-full border border-[var(--vault-border-strong)]"
-                    style={{ backgroundColor: spool.colorHex }}
-                    aria-hidden="true"
-                  />
-                  {spool.colorHex}
-                </span>
+              {((spool.rfidUids?.length ?? 0) > 0 || spool.rfidUid) && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="truncate text-[var(--vault-secondary)]">
+                    NFC {(spool.rfidUids?.length ?? (spool.rfidUid ? 1 : 0))}
+                  </span>
+                </>
               )}
             </div>
 
