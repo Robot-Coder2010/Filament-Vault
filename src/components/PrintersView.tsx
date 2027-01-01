@@ -162,7 +162,9 @@ export function PrintersView({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <h3 className="truncate text-sm font-semibold text-[var(--vault-ink)]">{entry.note}</h3>
-                    <span className="font-mono text-xs font-semibold text-[var(--vault-danger)]">-{entry.totalGrams}g</span>
+                    <span className="font-mono text-xs font-semibold text-[var(--vault-danger)]">
+                      -{entry.totalGrams}g{(entry.totalCost ?? 0) > 0 ? ` · -$${entry.totalCost?.toFixed(2)}` : ''}
+                    </span>
                   </div>
                   <p className="mt-1 text-xs text-[var(--vault-secondary)]">
                     {new Date(entry.timestamp).toLocaleString()}

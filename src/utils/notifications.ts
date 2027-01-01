@@ -81,7 +81,7 @@ export async function sendLocalNotification(
           id,
           title,
           body,
-          smallIcon: 'ic_filament_spool',
+          smallIcon: 'baseline_clear_all_24',
           channelId: 'filament-vault-alerts',
         },
       ],

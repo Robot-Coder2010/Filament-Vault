@@ -2,7 +2,9 @@ import { INITIAL_SPOOLS } from '../data/presets';
 import {
   DEFAULT_SPOOL_LOCATIONS,
   LOW_STOCK_THRESHOLD_G,
+  type FilamentFinish,
   type MaterialCategory,
+  type MaterialPrintDefaults,
   type PrinterConfig,
   type PrinterRecord,
   type PrintLogEntry,
@@ -16,12 +18,16 @@ const BINDINGS_KEY = 'filamentvault_uid_bindings_v1';
 const LOGS_KEY = 'filamentvault_print_logs_v1';
 const BRANDS_KEY = 'filamentvault_brands_v1';
 const MATERIALS_KEY = 'filamentvault_materials_v1';
+const MATERIAL_DEFAULTS_KEY = 'filamentvault_material_defaults_v1';
 const LOCATIONS_KEY = 'filamentvault_locations_v1';
+const DEFAULT_LOCATION_KEY = 'filamentvault_default_location_v1';
+const FINISHES_KEY = 'filamentvault_finishes_v1';
 const PRINTER_CONFIG_KEY = 'filamentvault_printer_v1';
 const PRINTERS_KEY = 'filamentvault_printers_v1';
 const THRESHOLD_KEY = 'filamentvault_low_threshold_v1';
 const NOTIFICATIONS_KEY = 'filamentvault_notifications_v1';
 const NOTIFICATION_PROMPT_KEY = 'filamentvault_notification_prompted_v1';
+const LOW_STOCK_NOTIFICATION_DATE_KEY = 'filamentvault_low_stock_notification_date_v1';
 // v2 key ensures Dark Mode is now the default even for existing preview sessions
 const THEME_KEY = 'filamentvault_theme_v2';
 
@@ -50,6 +56,11 @@ export const DEFAULT_MATERIALS: string[] = [
   'TPU 95A',
 ];
 
+export const DEFAULT_FINISHES: FilamentFinish[] = ['basic', 'matte', 'silk', 'hf', 'plus'];
+export const DEFAULT_MATERIAL_PRINT_DEFAULTS: MaterialPrintDefaults = {
+  nozzleTempC: 220,
+  bedTempC: 55,
+};
 export const DEFAULT_LOCATIONS: string[] = [...DEFAULT_SPOOL_LOCATIONS];
 
 function mergeUnique(base: string[], extra: string[]): string[] {
@@ -104,7 +115,7 @@ export function loadBrands(): string[] {
     if (!raw) return DEFAULT_BRANDS;
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? mergeUnique(DEFAULT_BRANDS, parsed.filter((x): x is string => typeof x === 'string'))
+      ? mergeUnique([], parsed.filter((x): x is string => typeof x === 'string'))
       : DEFAULT_BRANDS;
   } catch {
     return DEFAULT_BRANDS;
@@ -113,7 +124,7 @@ export function loadBrands(): string[] {
 
 export function saveBrands(brands: string[]): void {
   try {
-    window.localStorage.setItem(BRANDS_KEY, JSON.stringify(mergeUnique(DEFAULT_BRANDS, brands)));
+    window.localStorage.setItem(BRANDS_KEY, JSON.stringify(mergeUnique([], brands)));
   } catch {
     // Ignore storage errors
   }
@@ -125,7 +136,7 @@ export function loadMaterials(): string[] {
     if (!raw) return DEFAULT_MATERIALS;
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? mergeUnique(DEFAULT_MATERIALS, parsed.filter((x): x is string => typeof x === 'string'))
+      ? mergeUnique([], parsed.filter((x): x is string => typeof x === 'string'))
       : DEFAULT_MATERIALS;
   } catch {
     return DEFAULT_MATERIALS;
@@ -136,8 +147,87 @@ export function saveMaterials(materials: string[]): void {
   try {
     window.localStorage.setItem(
       MATERIALS_KEY,
-      JSON.stringify(mergeUnique(DEFAULT_MATERIALS, materials)),
+      JSON.stringify(mergeUnique([], materials)),
     );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadMaterialPrintDefaults(materials: string[]): Record<string, MaterialPrintDefaults> {
+  try {
+    const raw = window.localStorage.getItem(MATERIAL_DEFAULTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    const defaults: Record<string, MaterialPrintDefaults> = {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      Object.entries(parsed).forEach(([material, value]) => {
+        if (!value || typeof value !== 'object') return;
+        const item = value as Partial<MaterialPrintDefaults>;
+        if (
+          typeof item.nozzleTempC === 'number' && Number.isFinite(item.nozzleTempC) &&
+          typeof item.bedTempC === 'number' && Number.isFinite(item.bedTempC)
+        ) {
+          defaults[material] = {
+            nozzleTempC: Math.max(150, Math.min(350, Math.round(item.nozzleTempC))),
+            bedTempC: Math.max(0, Math.min(130, Math.round(item.bedTempC))),
+          };
+        }
+      });
+    }
+    materials.forEach((material) => {
+      if (!defaults[material]) defaults[material] = { ...DEFAULT_MATERIAL_PRINT_DEFAULTS };
+    });
+    return defaults;
+  } catch {
+    return Object.fromEntries(
+      materials.map((material) => [material, { ...DEFAULT_MATERIAL_PRINT_DEFAULTS }]),
+    );
+  }
+}
+
+export function saveMaterialPrintDefaults(defaults: Record<string, MaterialPrintDefaults>): void {
+  try {
+    window.localStorage.setItem(MATERIAL_DEFAULTS_KEY, JSON.stringify(defaults));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadDefaultLocation(locations: string[]): string {
+  try {
+    const saved = window.localStorage.getItem(DEFAULT_LOCATION_KEY);
+    return locations.find((location) => location.toLowerCase() === saved?.toLowerCase())
+      ?? locations[0]
+      ?? 'Shelf';
+  } catch {
+    return locations[0] ?? 'Shelf';
+  }
+}
+
+export function saveDefaultLocation(location: string): void {
+  try {
+    window.localStorage.setItem(DEFAULT_LOCATION_KEY, location);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadFinishes(): FilamentFinish[] {
+  try {
+    const raw = window.localStorage.getItem(FINISHES_KEY);
+    if (!raw) return DEFAULT_FINISHES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? mergeUnique(DEFAULT_FINISHES, parsed.filter((value): value is string => typeof value === 'string'))
+      : DEFAULT_FINISHES;
+  } catch {
+    return DEFAULT_FINISHES;
+  }
+}
+
+export function saveFinishes(finishes: FilamentFinish[]): void {
+  try {
+    window.localStorage.setItem(FINISHES_KEY, JSON.stringify(mergeUnique(DEFAULT_FINISHES, finishes)));
   } catch {
     // Ignore storage errors
   }
@@ -270,7 +360,27 @@ export function saveNotificationPrompted(): void {
 }
 
 export function isLowStock(spool: Spool, threshold = LOW_STOCK_THRESHOLD_G): boolean {
-  return spool.weightGrams < threshold;
+  return !spool.ignoreLowStock && spool.weightGrams < threshold;
+}
+
+function localDateStamp(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function hasNotifiedLowStockToday(date = new Date()): boolean {
+  try {
+    return window.localStorage.getItem(LOW_STOCK_NOTIFICATION_DATE_KEY) === localDateStamp(date);
+  } catch {
+    return false;
+  }
+}
+
+export function markLowStockNotificationSentToday(date = new Date()): void {
+  try {
+    window.localStorage.setItem(LOW_STOCK_NOTIFICATION_DATE_KEY, localDateStamp(date));
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function inferMaterialCategory(materialName: string): MaterialCategory {

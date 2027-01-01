@@ -576,6 +576,12 @@ export function NfcTapModal({
                     >
                       <FilamentSpoolGraphic
                         colorHex={spool.colorHex}
+                        secondaryColorHex={spool.secondaryColorHex}
+                        tertiaryColorHex={spool.tertiaryColorHex}
+                        colorMode={spool.colorMode}
+                        transparencyPercent={spool.transparencyPercent}
+                        filamentLook={spool.filamentLook}
+                        glitterColorHex={spool.glitterColorHex}
                         finish={spool.finish}
                         percentRemaining={spool.weightGrams / spool.capacityGrams}
                         size={28}

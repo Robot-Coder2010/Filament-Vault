@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   AlertTriangle,
+  ChevronDown,
   Nfc,
   Plus,
 } from 'lucide-react';
 import { AccountView } from './components/AccountView';
 import { AddSpoolModal } from './components/AddSpoolModal';
 import { BottomPillNav, type NavTab } from './components/BottomPillNav';
+import { FilamentSpoolGraphic } from './components/FilamentSpoolGraphic';
 import { LogPrintModal } from './components/LogPrintModal';
 import { NfcTapModal } from './components/NfcTapModal';
 import { PrintersView } from './components/PrintersView';
@@ -14,12 +17,16 @@ import { SpoolCard } from './components/SpoolCard';
 import { Toast, type ToastMessage } from './components/Toast';
 import { WishlistView } from './components/WishlistView';
 import { INITIAL_SPOOLS } from './data/presets';
+import { parseVaultBackup } from './utils/backup';
 import {
   PALETTE_SLOTS,
   applyPaletteToDocument,
+  loadCustomPalettePresets,
   loadSavedPalette,
+  saveCustomPalettePresets,
   savePalette,
   type ColorPalette,
+  type PalettePreset,
 } from './theme/palette';
 import {
   LOW_STOCK_THRESHOLD_G,
@@ -28,6 +35,7 @@ import {
   type DraftSpoolPrefill,
   type FilamentFinish,
   type MaterialCategory,
+  type MaterialPrintDefaults,
   type PrinterRecord,
   type PrintLogEntry,
   type Spool,
@@ -37,14 +45,19 @@ import {
 } from './types/filament';
 import {
   clampWeight,
+  DEFAULT_FINISHES,
   DEFAULT_LOCATIONS,
   DEFAULT_PRINTER_CONFIG,
   formatKg,
   generateId,
+  hasNotifiedLowStockToday,
   isLowStock,
   loadBrands,
+  loadDefaultLocation,
+  loadFinishes,
   loadLocations,
   loadLowStockThreshold,
+  loadMaterialPrintDefaults,
   loadMaterials,
   loadNotificationsEnabled,
   loadNotificationPrompted,
@@ -53,9 +66,13 @@ import {
   loadSpools,
   loadTheme,
   loadUidBindings,
+  markLowStockNotificationSentToday,
   saveBrands,
+  saveDefaultLocation,
+  saveFinishes,
   saveLocations,
   saveLowStockThreshold,
+  saveMaterialPrintDefaults,
   saveMaterials,
   saveNotificationsEnabled,
   saveNotificationPrompted,
@@ -65,6 +82,7 @@ import {
   saveTheme,
   saveUidBindings,
   type ThemeMode,
+  DEFAULT_MATERIAL_PRINT_DEFAULTS,
 } from './utils/storage';
 import {
   disableNotifications,
@@ -75,6 +93,13 @@ import {
 type PageView = NavTab | 'wishlist';
 type LocationFilter = 'All' | SpoolLocation;
 type MaterialFilter = 'All' | MaterialCategory;
+type NavigationState = {
+  source: 'filament-vault-navigation';
+  currentView: PageView;
+  addModalOpen: boolean;
+  logPrintOpen: boolean;
+  nfcOpen: boolean;
+};
 
 const PAGE_RANK: Record<PageView, number> = {
   inventory: 0,
@@ -86,10 +111,31 @@ const PAGE_RANK: Record<PageView, number> = {
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vault-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--vault-canvas)]';
 
+function getColorGroupKey(spool: Spool): string {
+  const colorMode = spool.colorMode ?? 'solid';
+  const look = spool.filamentLook ?? (spool.finish === 'silk' ? 'shiny' : 'plain');
+  return [
+    spool.brand,
+    spool.material,
+    spool.materialCategory,
+    spool.colorName,
+    spool.colorHex,
+    colorMode,
+    colorMode === 'solid' ? '' : spool.secondaryColorHex,
+    colorMode === 'triple' ? spool.tertiaryColorHex : '',
+    spool.transparencyPercent ?? 0,
+    look,
+    look === 'glitter' ? spool.glitterColorHex ?? '#FFFFFF' : '',
+    spool.finish,
+  ].map((value) => String(value ?? '').trim().toLowerCase()).join('|');
+}
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [palette, setPalette] = useState<ColorPalette>(() => loadSavedPalette());
+  const [customPalettePresets, setCustomPalettePresets] = useState<PalettePreset[]>(
+    () => loadCustomPalettePresets(),
+  );
   const [locations, setLocations] = useState<string[]>(() => loadLocations());
   const [spools, setSpools] = useState<Spool[]>(() => {
     const initialLocations = loadLocations();
@@ -105,6 +151,11 @@ export default function App() {
   const [printLogs, setPrintLogs] = useState<PrintLogEntry[]>(() => loadPrintLogs());
   const [brands, setBrands] = useState<string[]>(() => loadBrands());
   const [materials, setMaterials] = useState<string[]>(() => loadMaterials());
+  const [materialPrintDefaults, setMaterialPrintDefaults] = useState<Record<string, MaterialPrintDefaults>>(
+    () => loadMaterialPrintDefaults(loadMaterials()),
+  );
+  const [defaultLocation, setDefaultLocation] = useState<string>(() => loadDefaultLocation(loadLocations()));
+  const [finishes, setFinishes] = useState<FilamentFinish[]>(() => loadFinishes());
   const [lowStockThreshold, setLowStockThreshold] = useState<number>(() => loadLowStockThreshold());
   const [printers, setPrinters] = useState<PrinterRecord[]>(() => loadPrinters());
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => loadNotificationsEnabled());
@@ -120,6 +171,7 @@ export default function App() {
 
   const [locationFilter, setLocationFilter] = useState<LocationFilter>('All');
   const [materialFilter, setMaterialFilter] = useState<MaterialFilter>('All');
+  const [expandedColorGroups, setExpandedColorGroups] = useState<Record<string, boolean>>({});
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editingSpool, setEditingSpool] = useState<Spool | null>(null);
@@ -127,16 +179,85 @@ export default function App() {
   const [logPrintOpen, setLogPrintOpen] = useState(false);
   const [nfcOpen, setNfcOpen] = useState(false);
   const [nfcMode, setNfcMode] = useState<'tool' | 'find'>('tool');
+  const navigationStateRef = useRef<NavigationState>({
+    source: 'filament-vault-navigation',
+    currentView: 'inventory',
+    addModalOpen: false,
+    logPrintOpen: false,
+    nfcOpen: false,
+  });
+  const navigationDepthRef = useRef(0);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const pageSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const applyNavigationState = (next: NavigationState) => {
+    const previous = navigationStateRef.current;
+    if (previous.currentView !== next.currentView) {
+      scrollPositionsRef.current[previous.currentView] = window.scrollY;
+      setSlideDir(PAGE_RANK[next.currentView] > PAGE_RANK[previous.currentView] ? 'right' : 'left');
+    }
+    if (previous.addModalOpen && !next.addModalOpen) {
+      setEditingSpool(null);
+      setPrefillDraft(null);
+    }
+    navigationStateRef.current = next;
+    setCurrentView(next.currentView);
+    setAddModalOpen(next.addModalOpen);
+    setLogPrintOpen(next.logPrintOpen);
+    setNfcOpen(next.nfcOpen);
+  };
+
+  const pushNavigationState = (updates: Partial<NavigationState>) => {
+    const next = { ...navigationStateRef.current, ...updates };
+    window.history.pushState(next, '');
+    navigationDepthRef.current += 1;
+    applyNavigationState(next);
+  };
+
+  const closeNavigationOverlay = (overlay: 'addModalOpen' | 'logPrintOpen' | 'nfcOpen') => {
+    if (navigationStateRef.current[overlay] && navigationDepthRef.current > 0) {
+      window.history.back();
+      return;
+    }
+    applyNavigationState({ ...navigationStateRef.current, [overlay]: false });
+  };
+
+  useEffect(() => {
+    window.history.replaceState(navigationStateRef.current, '');
+
+    const onPopState = (event: PopStateEvent) => {
+      const state = event.state as NavigationState | null;
+      if (!state || state.source !== 'filament-vault-navigation') return;
+      navigationDepthRef.current = Math.max(0, navigationDepthRef.current - 1);
+      applyNavigationState(state);
+    };
+    window.addEventListener('popstate', onPopState);
+
+    const backButtonListener = CapacitorApp.addListener('backButton', () => {
+      if (navigationDepthRef.current > 0) {
+        window.history.back();
+      } else {
+        void CapacitorApp.exitApp();
+      }
+    });
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      void backButtonListener.then((listener) => listener.remove());
+    };
+  }, []);
 
   useLayoutEffect(() => {
     applyPaletteToDocument(palette, theme);
     saveTheme(theme);
     savePalette(palette);
   }, [theme, palette]);
+
+  useEffect(() => {
+    saveCustomPalettePresets(customPalettePresets);
+  }, [customPalettePresets]);
 
   useLayoutEffect(() => {
     const savedY = scrollPositionsRef.current[currentView] ?? 0;
@@ -148,6 +269,9 @@ export default function App() {
   useEffect(() => { savePrintLogs(printLogs); }, [printLogs]);
   useEffect(() => { saveBrands(brands); }, [brands]);
   useEffect(() => { saveMaterials(materials); }, [materials]);
+  useEffect(() => { saveMaterialPrintDefaults(materialPrintDefaults); }, [materialPrintDefaults]);
+  useEffect(() => { saveDefaultLocation(defaultLocation); }, [defaultLocation]);
+  useEffect(() => { saveFinishes(finishes); }, [finishes]);
   useEffect(() => { saveLocations(locations); }, [locations]);
   useEffect(() => { savePrinters(printers); }, [printers]);
   useEffect(() => { saveLowStockThreshold(lowStockThreshold); }, [lowStockThreshold]);
@@ -170,15 +294,8 @@ export default function App() {
   useEffect(() => {
     if (!notificationsEnabled) return;
     const lowStockSpools = spools.filter((spool) => isLowStock(spool, lowStockThreshold));
-    if (lowStockSpools.length === 0) {
-      window.sessionStorage.removeItem('filamentvault-low-stock-notified');
-      return;
-    }
-
-    const ids = lowStockSpools.map((spool) => spool.id).sort().join('|');
-    const lastIds = window.sessionStorage.getItem('filamentvault-low-stock-notified');
-    if (lastIds === ids) return;
-    window.sessionStorage.setItem('filamentvault-low-stock-notified', ids);
+    if (lowStockSpools.length === 0 || hasNotifiedLowStockToday()) return;
+    markLowStockNotificationSentToday();
 
     void sendLocalNotification(
       2001,
@@ -191,7 +308,7 @@ export default function App() {
     if (next === currentView) return;
     scrollPositionsRef.current[currentView] = window.scrollY;
     setSlideDir(PAGE_RANK[next] > PAGE_RANK[currentView] ? 'right' : 'left');
-    setCurrentView(next);
+    pushNavigationState({ currentView: next });
   };
 
   const handlePageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
@@ -239,6 +356,32 @@ export default function App() {
     }
   };
 
+  const handleSavePalettePreset = (name: string, presetPalette: ColorPalette) => {
+    const existing = customPalettePresets.find(
+      (preset) => preset.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) {
+      setCustomPalettePresets((prev) =>
+        prev.map((preset) =>
+          preset.id === existing.id ? { ...preset, name, palette: { ...presetPalette } } : preset,
+        ),
+      );
+      showToast(`Updated color preset "${name}".`);
+      return;
+    }
+    setCustomPalettePresets((prev) => [
+      ...prev,
+      { id: generateId('palette'), name, palette: { ...presetPalette } },
+    ]);
+    showToast(`Saved color preset "${name}".`);
+  };
+
+  const handleDeletePalettePreset = (id: string) => {
+    const preset = customPalettePresets.find((item) => item.id === id);
+    setCustomPalettePresets((prev) => prev.filter((item) => item.id !== id));
+    if (preset) showToast(`Deleted color preset "${preset.name}".`);
+  };
+
   const handleAddBrand = (brand: string) => {
     const trimmed = brand.trim();
     if (!trimmed) return;
@@ -247,11 +390,44 @@ export default function App() {
     );
   };
 
+  const handleRemoveBrand = (brand: string) => {
+    setBrands((prev) => prev.filter((item) => item.toLowerCase() !== brand.toLowerCase()));
+  };
+
   const handleAddMaterial = (material: string) => {
     const trimmed = material.trim();
     if (!trimmed) return;
     setMaterials((prev) =>
       prev.some((m) => m.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed],
+    );
+    setMaterialPrintDefaults((prev) => (
+      prev[trimmed] ? prev : { ...prev, [trimmed]: { ...DEFAULT_MATERIAL_PRINT_DEFAULTS } }
+    ));
+  };
+
+  const handleRemoveMaterial = (material: string) => {
+    setMaterials((prev) => prev.filter((item) => item.toLowerCase() !== material.toLowerCase()));
+    setMaterialPrintDefaults((prev) => {
+      const next = { ...prev };
+      delete next[material];
+      return next;
+    });
+  };
+
+  const handleChangeMaterialPrintDefaults = (
+    material: string,
+    defaults: MaterialPrintDefaults,
+  ) => {
+    setMaterialPrintDefaults((prev) => ({ ...prev, [material]: defaults }));
+  };
+
+  const handleAddFinish = (finish: string) => {
+    const trimmed = finish.trim();
+    if (!trimmed) return;
+    setFinishes((prev) =>
+      prev.some((item) => item.toLowerCase() === trimmed.toLowerCase())
+        ? prev
+        : [...prev, trimmed],
     );
   };
 
@@ -267,6 +443,7 @@ export default function App() {
     if (locations.length <= 1) return;
     const prevLocations = locations;
     const prevSpools = spools;
+    const prevDefaultLocation = defaultLocation;
     const targetKey = location.toLowerCase();
     const now = new Date().toISOString();
 
@@ -284,6 +461,9 @@ export default function App() {
     });
 
     setLocations((prev) => prev.filter((l) => l !== location));
+    if (defaultLocation.toLowerCase() === targetKey) {
+      setDefaultLocation(prevLocations.find((item) => item.toLowerCase() !== targetKey) ?? 'Shelf');
+    }
     if (movedCount > 0) {
       setSpools(nextSpools);
     }
@@ -300,6 +480,7 @@ export default function App() {
         onUndo: () => {
           setLocations(prevLocations);
           setSpools(prevSpools);
+          setDefaultLocation(prevDefaultLocation);
         },
       },
     );
@@ -354,6 +535,7 @@ export default function App() {
 
   const stats = useMemo(() => {
     const totalSpools = spools.length;
+    const colorCount = new Set(spools.map(getColorGroupKey)).size;
     const totalGrams = spools.reduce((acc, s) => acc + s.weightGrams, 0);
     const lowStockCount = spools.filter((s) => isLowStock(s, lowStockThreshold)).length;
     const wishlistCount = spools.filter(
@@ -361,6 +543,7 @@ export default function App() {
     ).length;
     return {
       totalSpools,
+      colorCount,
       totalKg: formatKg(totalGrams),
       lowStockCount,
       wishlistCount,
@@ -374,6 +557,17 @@ export default function App() {
       return true;
     });
   }, [spools, locationFilter, materialFilter]);
+
+  const groupedSpools = useMemo(() => {
+    const groups = new Map<string, Spool[]>();
+    filteredSpools.forEach((spool) => {
+      const key = getColorGroupKey(spool);
+      const group = groups.get(key);
+      if (group) group.push(spool);
+      else groups.set(key, [spool]);
+    });
+    return [...groups.entries()].map(([key, items]) => ({ key, items }));
+  }, [filteredSpools]);
 
   const hasActiveFilters = locationFilter !== 'All' || materialFilter !== 'All';
 
@@ -392,6 +586,24 @@ export default function App() {
       nextValue
         ? `${target.colorName} added to wishlist.`
         : `${target.colorName} removed from wishlist.`,
+    );
+  };
+
+  const handleToggleIgnoreLowStock = (id: string) => {
+    const target = spools.find((spool) => spool.id === id);
+    if (!target) return;
+    const ignoreLowStock = !target.ignoreLowStock;
+    setSpools((prev) =>
+      prev.map((spool) =>
+        spool.id === id
+          ? { ...spool, ignoreLowStock, updatedAt: new Date().toISOString() }
+          : spool,
+      ),
+    );
+    showToast(
+      ignoreLowStock
+        ? `${target.colorName} ignored from low-stock alerts, count, and low wishlist.`
+        : `${target.colorName} included in low-stock alerts and wishlist again.`,
     );
   };
 
@@ -508,11 +720,15 @@ export default function App() {
       const used = deductionMap.get(spool.id);
       if (!used) return spool;
       const actualUsed = Math.min(used, spool.weightGrams);
-      totalDeducted += used;
+      totalDeducted += actualUsed;
       logItems.push({
         spoolId: spool.id,
         label: `${spool.colorName} (${spool.material})`,
         gramsUsed: actualUsed,
+        costUsed:
+          spool.price !== undefined && spool.capacityGrams > 0
+            ? spool.price * actualUsed / spool.capacityGrams
+            : undefined,
       });
       return {
         ...spool,
@@ -530,6 +746,7 @@ export default function App() {
       photoDataUrl,
       items: logItems,
       totalGrams: totalDeducted,
+      totalCost: logItems.reduce((sum, item) => sum + (item.costUsed ?? 0), 0),
     };
 
     setSpools(updatedSpools);
@@ -721,15 +938,23 @@ export default function App() {
 
   const handleExportJson = () => {
     const payload = {
+      schemaVersion: 1,
       exportedAt: new Date().toISOString(),
       locations,
       brands,
       materials,
+      materialPrintDefaults,
+      customPalettePresets,
+      defaultLocation,
+      finishes,
       lowStockThreshold,
       printers,
       spools,
       printLogs,
       uidBindings,
+      theme,
+      palette,
+      notificationsEnabled,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -737,8 +962,49 @@ export default function App() {
     a.href = url;
     a.download = `filamentvault-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('Backup exported.');
+  };
+
+  const handleImportJson = async (file: File) => {
+    try {
+      const backup = parseVaultBackup(JSON.parse(await file.text()) as unknown);
+      setSpools(backup.spools);
+      setLocations(backup.locations);
+      setBrands(backup.brands);
+      setMaterials(backup.materials);
+      setPrinters(backup.printers);
+      setPrintLogs(backup.printLogs);
+      setUidBindings(backup.uidBindings);
+      setLowStockThreshold(
+        Math.max(50, Math.min(500, Math.round(backup.lowStockThreshold ?? LOW_STOCK_THRESHOLD_G))),
+      );
+      setFinishes(backup.finishes ?? DEFAULT_FINISHES);
+      const importedDefaultLocation = backup.locations.find(
+        (location) => location.toLowerCase() === backup.defaultLocation?.toLowerCase(),
+      ) ?? backup.locations[0] ?? 'Shelf';
+      setDefaultLocation(importedDefaultLocation);
+      const importedDefaults = { ...(backup.materialPrintDefaults ?? {}) };
+      backup.materials.forEach((material) => {
+        if (!importedDefaults[material]) {
+          importedDefaults[material] = { ...DEFAULT_MATERIAL_PRINT_DEFAULTS };
+        }
+      });
+      setMaterialPrintDefaults(importedDefaults);
+      setCustomPalettePresets(backup.customPalettePresets ?? []);
+      if (backup.theme) setTheme(backup.theme);
+      if (backup.palette) setPalette(backup.palette);
+      if (backup.notificationsEnabled !== undefined) {
+        setNotificationsEnabled(backup.notificationsEnabled);
+        saveNotificationsEnabled(backup.notificationsEnabled);
+      }
+      setLocationFilter('All');
+      setMaterialFilter('All');
+      showToast('Backup imported successfully.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The selected file could not be imported.';
+      showToast(`Import failed: ${message}`);
+    }
   };
 
   const handleClearVaultData = () => {
@@ -754,15 +1020,45 @@ export default function App() {
   };
 
   const openAddManual = () => {
+    const latestMaterials = loadMaterials();
+    setBrands(loadBrands());
+    setMaterials(latestMaterials);
+    setMaterialPrintDefaults(loadMaterialPrintDefaults(latestMaterials));
     setEditingSpool(null);
     setPrefillDraft(null);
-    setAddModalOpen(true);
+    pushNavigationState({ addModalOpen: true });
+  };
+
+  const openAddSpoolForColor = (spool: Spool) => {
+    setEditingSpool(null);
+    setPrefillDraft({
+      brand: spool.brand,
+      material: spool.material,
+      materialCategory: spool.materialCategory,
+      colorName: spool.colorName,
+      colorHex: spool.colorHex,
+      secondaryColorHex: spool.secondaryColorHex,
+      tertiaryColorHex: spool.tertiaryColorHex,
+      colorMode: spool.colorMode,
+      transparencyPercent: spool.transparencyPercent,
+      filamentLook: spool.filamentLook,
+      glitterColorHex: spool.glitterColorHex,
+      finish: spool.finish,
+      weightGrams: spool.capacityGrams,
+      capacityGrams: spool.capacityGrams,
+      location: defaultLocation,
+      nozzleTempC: spool.nozzleTempC,
+      bedTempC: spool.bedTempC,
+      onWishlist: spool.onWishlist,
+      price: spool.price,
+    });
+    pushNavigationState({ addModalOpen: true });
   };
 
   const openEditSpool = (spool: Spool) => {
     setPrefillDraft(null);
     setEditingSpool(spool);
-    setAddModalOpen(true);
+    pushNavigationState({ addModalOpen: true });
   };
 
   const openAnycubicPrefill = (prefill: DraftSpoolPrefill) => {
@@ -771,7 +1067,7 @@ export default function App() {
     navigateTo('inventory');
     setLocationFilter('All');
     setMaterialFilter('All');
-    setAddModalOpen(true);
+    pushNavigationState({ addModalOpen: true });
   };
 
   const slideAnimationClass =
@@ -808,6 +1104,12 @@ export default function App() {
                     </p>
 
                     <div className="flex flex-wrap items-center gap-3 border-l border-[var(--vault-band-border)] pl-5 text-sm">
+                      <div>
+                        <span className="font-mono font-semibold tabular-nums text-[var(--vault-band-ink)]">
+                          {stats.colorCount}
+                        </span>
+                        <span className="ml-1 text-[var(--vault-band-sub)]">colors</span>
+                      </div>
                       <div>
                         <span className="font-mono font-semibold tabular-nums text-[var(--vault-band-ink)]">
                           {stats.totalSpools}
@@ -911,7 +1213,7 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Flat Hairline-Divided Spool Ledger */}
+              {/* Colors group their individual physical spools */}
               <section aria-label="Filament spools list" className="mt-4">
                 {filteredSpools.length === 0 ? (
                   <div className="border-t-2 border-[var(--vault-mist-border)] py-14 text-center">
@@ -947,20 +1249,70 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 border-t-2 border-[var(--vault-mist-border)] md:grid-cols-2 md:gap-x-10">
-                    {filteredSpools.map((spool) => (
-                      <div key={spool.id} className="border-b border-[var(--vault-border)]">
-                        <SpoolCard
-                          spool={spool}
-                          lowStockThreshold={lowStockThreshold}
-                          onToggleWishlist={handleToggleWishlist}
-                          onAdjustWeight={handleAdjustWeight}
-                          onSetExactWeight={handleSetExactWeight}
-                          onEdit={openEditSpool}
-                          onDelete={handleDeleteSpool}
-                        />
-                      </div>
-                    ))}
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {groupedSpools.map(({ key, items }) => {
+                      const representative = items[0];
+                      const remainingGrams = items.reduce((sum, item) => sum + item.weightGrams, 0);
+                      const expanded = expandedColorGroups[key] ?? false;
+                      return (
+                        <article key={key} className="overflow-hidden rounded-xl border border-[var(--vault-border)] bg-[var(--vault-surface)] px-3.5 shadow-sm">
+                          <div className="flex items-center gap-2 border-b border-[var(--vault-border)] py-2.5">
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${representative.colorName} spools`}
+                              onClick={() => setExpandedColorGroups((prev) => ({ ...prev, [key]: !expanded }))}
+                              className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left ${FOCUS_RING}`}
+                            >
+                              <FilamentSpoolGraphic
+                                colorHex={representative.colorHex}
+                                secondaryColorHex={representative.secondaryColorHex}
+                                tertiaryColorHex={representative.tertiaryColorHex}
+                                colorMode={representative.colorMode}
+                                transparencyPercent={representative.transparencyPercent}
+                                filamentLook={representative.filamentLook}
+                                glitterColorHex={representative.glitterColorHex}
+                                finish={representative.finish}
+                                variant="swatch"
+                                className="h-9 w-9 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <h3 className="truncate text-sm font-semibold text-[var(--vault-ink)]">{representative.colorName}</h3>
+                                <p className="truncate text-[11px] text-[var(--vault-secondary)]">
+                                  {representative.brand} · {representative.material} · {items.length} spool{items.length === 1 ? '' : 's'}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <span className="font-mono text-xs font-semibold tabular-nums text-[var(--vault-ink)]">{remainingGrams}g</span>
+                                <ChevronDown className={`h-4 w-4 text-[var(--vault-muted)] transition-transform ${expanded ? 'rotate-180' : ''}`} />
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openAddSpoolForColor(representative)}
+                              aria-label={`Add spool of ${representative.colorName}`}
+                              className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[var(--vault-highlight-text)] hover:bg-[var(--vault-accent-soft)] ${FOCUS_RING}`}
+                            >
+                              <Plus className="h-3 w-3" /> Add
+                            </button>
+                          </div>
+                          {expanded && items.map((spool) => (
+                            <div key={spool.id} className="border-b border-[var(--vault-border)] last:border-b-0">
+                              <SpoolCard
+                                spool={spool}
+                                lowStockThreshold={lowStockThreshold}
+                                onToggleWishlist={handleToggleWishlist}
+                                onToggleIgnoreLowStock={handleToggleIgnoreLowStock}
+                                onAdjustWeight={handleAdjustWeight}
+                                onSetExactWeight={handleSetExactWeight}
+                                onEdit={openEditSpool}
+                                onDelete={handleDeleteSpool}
+                              />
+                            </div>
+                          ))}
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -991,9 +1343,10 @@ export default function App() {
                             {entry.items.map((i) => `${i.label} (-${i.gramsUsed}g)`).join(' · ')}
                           </p>
                         </div>
-                        <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-[var(--vault-danger)]">
-                          -{entry.totalGrams}g
-                        </span>
+                        <div className="shrink-0 text-right font-mono text-xs font-semibold tabular-nums text-[var(--vault-danger)]">
+                          <span>-{entry.totalGrams}g</span>
+                          {(entry.totalCost ?? 0) > 0 && <span className="ml-1.5">· -${entry.totalCost?.toFixed(2)}</span>}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1006,21 +1359,26 @@ export default function App() {
               printLogs={printLogs}
               onAddPrinter={handleAddPrinter}
               onDeletePrinter={handleDeletePrinter}
-              onOpenLogPrint={() => setLogPrintOpen(true)}
+              onOpenLogPrint={() => pushNavigationState({ logPrintOpen: true })}
             />
           ) : currentView === 'account' ? (
             <AccountView
               theme={theme}
               palette={palette}
+              customPalettePresets={customPalettePresets}
               spools={spools}
               locations={locations}
               brands={brands}
               materials={materials}
+              materialPrintDefaults={materialPrintDefaults}
+              defaultLocation={defaultLocation}
               lowStockThreshold={lowStockThreshold}
               notificationsEnabled={notificationsEnabled}
               onToggleTheme={toggleTheme}
               onChangePalette={setPalette}
               onCopyPalette={handleCopyPalette}
+              onSavePalettePreset={handleSavePalettePreset}
+              onDeletePalettePreset={handleDeletePalettePreset}
               onOpenWishlist={() => navigateTo('wishlist')}
               onCopyWishlist={handleCopyWishlistSummary}
               onAddLocation={(loc) => {
@@ -1032,22 +1390,35 @@ export default function App() {
                 handleAddBrand(b);
                 showToast(`Added brand "${b}".`);
               }}
+              onRemoveBrand={(b) => {
+                handleRemoveBrand(b);
+                showToast(`Removed brand "${b}" from available brands.`);
+              }}
               onAddMaterial={(m) => {
                 handleAddMaterial(m);
                 showToast(`Added material "${m}".`);
               }}
+              onRemoveMaterial={(m) => {
+                handleRemoveMaterial(m);
+                showToast(`Removed material "${m}" from available materials.`);
+              }}
+              onChangeMaterialPrintDefaults={handleChangeMaterialPrintDefaults}
+              onChangeDefaultLocation={setDefaultLocation}
               onChangeLowStockThreshold={(val) => {
                 setLowStockThreshold(val);
                 showToast(`Low-stock threshold set to ${val}g.`);
               }}
               onOpenNfc={() => {
                 setNfcMode('tool');
-                setNfcOpen(true);
+                pushNavigationState({ nfcOpen: true });
               }}
               onToggleNotifications={() => {
                 void handleToggleNotifications();
               }}
               onExportJson={handleExportJson}
+              onImportJson={(file) => {
+                void handleImportJson(file);
+              }}
               onClearVaultData={handleClearVaultData}
             />
           ) : (
@@ -1073,7 +1444,7 @@ export default function App() {
             type="button"
             onClick={() => {
               setNfcMode('find');
-              setNfcOpen(true);
+              pushNavigationState({ nfcOpen: true });
             }}
             className={`animate-fab-slide-in inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-fab-top)] px-4 text-sm font-semibold text-[var(--vault-fab-top-ink)] shadow-lg transition-colors hover:bg-[var(--vault-fab-top-hover)] active:scale-[0.98] ${FOCUS_RING}`}
           >
@@ -1096,7 +1467,7 @@ export default function App() {
         <div className="fixed bottom-24 left-4 right-4 z-30 flex flex-row items-end justify-end sm:left-auto sm:right-6">
           <button
             type="button"
-            onClick={() => setLogPrintOpen(true)}
+            onClick={() => pushNavigationState({ logPrintOpen: true })}
             className={`animate-fab-slide-in inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[var(--vault-highlight)] px-4 text-sm font-semibold text-[var(--vault-highlight-ink)] shadow-lg transition-colors hover:bg-[var(--vault-highlight-hover)] active:scale-[0.98] ${FOCUS_RING}`}
           >
             <Plus className="h-5 w-5" strokeWidth={2.5} />
@@ -1117,18 +1488,20 @@ export default function App() {
         open={addModalOpen}
         brands={brands}
         materials={materials}
+        materialPrintDefaults={materialPrintDefaults}
+        finishes={finishes}
         locations={locations}
+        defaultLocation={defaultLocation}
         editingSpool={editingSpool}
         prefill={prefillDraft}
         spools={spools}
         uidBindings={uidBindings}
         onAddBrand={handleAddBrand}
         onAddMaterial={handleAddMaterial}
+        onAddFinish={handleAddFinish}
         onAddLocation={handleAddLocation}
         onClose={() => {
-          setAddModalOpen(false);
-          setEditingSpool(null);
-          setPrefillDraft(null);
+          closeNavigationOverlay('addModalOpen');
         }}
         onSave={handleSaveSpool}
       />
@@ -1138,7 +1511,7 @@ export default function App() {
         spools={spools}
         printers={printers}
         lowStockThreshold={lowStockThreshold}
-        onClose={() => setLogPrintOpen(false)}
+        onClose={() => closeNavigationOverlay('logPrintOpen')}
         onConfirmLog={handleConfirmLogPrint}
       />
 
@@ -1150,7 +1523,7 @@ export default function App() {
         materials={materials}
         spools={spools}
         uidBindings={uidBindings}
-        onClose={() => setNfcOpen(false)}
+        onClose={() => closeNavigationOverlay('nfcOpen')}
         onOpenPrefill={openAnycubicPrefill}
         onBindUid={handleBindUid}
       />

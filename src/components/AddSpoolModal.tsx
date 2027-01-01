@@ -3,13 +3,19 @@ import { Nfc, Plus, Star, X } from 'lucide-react';
 import {
   MATERIAL_CATEGORIES,
   type DraftSpoolPrefill,
+  type FilamentColorMode,
   type FilamentFinish,
+  type FilamentLook,
   type MaterialCategory,
   type Spool,
   type SpoolLocation,
   type UidBinding,
 } from '../types/filament';
-import { clampWeight, inferMaterialCategory } from '../utils/storage';
+import {
+  clampWeight,
+  DEFAULT_MATERIAL_PRINT_DEFAULTS,
+  inferMaterialCategory,
+} from '../utils/storage';
 import { getSpoolForUid } from '../utils/nfc';
 import { ColorFromPhotoPicker } from './ColorFromPhotoPicker';
 import { FilamentSpoolGraphic } from './FilamentSpoolGraphic';
@@ -20,13 +26,17 @@ interface AddSpoolModalProps {
   open: boolean;
   brands: string[];
   materials: string[];
+  materialPrintDefaults: Record<string, { nozzleTempC: number; bedTempC: number }>;
+  finishes: FilamentFinish[];
   locations: string[];
+  defaultLocation: string;
   editingSpool?: Spool | null;
   prefill?: DraftSpoolPrefill | null;
   spools?: Spool[];
   uidBindings?: UidBinding[];
   onAddBrand: (brand: string) => void;
   onAddMaterial: (material: string) => void;
+  onAddFinish: (finish: string) => void;
   onAddLocation: (location: string) => void;
   onClose: () => void;
   onSave: (
@@ -35,13 +45,13 @@ interface AddSpoolModalProps {
   ) => void;
 }
 
-const FINISH_OPTIONS: Array<{ value: FilamentFinish; label: string }> = [
-  { value: 'basic', label: 'Basic / Gloss' },
-  { value: 'matte', label: 'Matte' },
-  { value: 'silk', label: 'Silk Metallic' },
-  { value: 'hf', label: 'High-Flow' },
-  { value: 'plus', label: 'PLA+' },
-];
+const FINISH_LABELS: Record<string, string> = {
+  basic: 'Basic / Gloss',
+  matte: 'Matte',
+  silk: 'Silk Metallic',
+  hf: 'High-Flow',
+  plus: 'PLA+',
+};
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vault-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--vault-surface)]';
@@ -49,17 +59,29 @@ const FOCUS_RING =
 const INPUT_CLASS =
   'h-10 w-full rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] px-3 text-sm text-[var(--vault-ink)] placeholder:text-[var(--vault-muted)] focus:border-[var(--vault-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--vault-accent)]/25';
 
+function normalizeHexColor(value: string): string | null {
+  const hex = value.trim().replace(/^#/, '');
+  if (/^[0-9A-Fa-f]{3}$/.test(hex)) {
+    return `#${hex.split('').map((digit) => `${digit}${digit}`).join('')}`.toUpperCase();
+  }
+  return /^[0-9A-Fa-f]{6}$/.test(hex) ? `#${hex}`.toUpperCase() : null;
+}
+
 export function AddSpoolModal({
   open,
   brands,
   materials,
+  materialPrintDefaults,
+  finishes,
   locations,
+  defaultLocation,
   editingSpool,
   prefill,
   spools = [],
   uidBindings = [],
   onAddBrand,
   onAddMaterial,
+  onAddFinish,
   onAddLocation,
   onClose,
   onSave,
@@ -70,16 +92,26 @@ export function AddSpoolModal({
   const [newBrandInput, setNewBrandInput] = useState('');
   const [addingMaterial, setAddingMaterial] = useState(false);
   const [newMaterialInput, setNewMaterialInput] = useState('');
+  const [addingFinish, setAddingFinish] = useState(false);
+  const [newFinishInput, setNewFinishInput] = useState('');
   const [addingLocation, setAddingLocation] = useState(false);
   const [newLocationInput, setNewLocationInput] = useState('');
 
   const [materialCategory, setMaterialCategory] = useState<MaterialCategory>('PLA');
   const [colorName, setColorName] = useState('Jade White');
   const [colorHex, setColorHex] = useState('#33658A');
+  const [secondaryColorHex, setSecondaryColorHex] = useState('#F2A900');
+  const [tertiaryColorHex, setTertiaryColorHex] = useState('#56B4A9');
+  const [colorMode, setColorMode] = useState<FilamentColorMode>('solid');
+  const [transparencyPercent, setTransparencyPercent] = useState('0');
+  const [filamentLook, setFilamentLook] = useState<FilamentLook>('shiny');
+  const [glitterColorHex, setGlitterColorHex] = useState('#FFFFFF');
+  const [price, setPrice] = useState('');
   const [finish, setFinish] = useState<FilamentFinish>('basic');
   const [capacityGrams, setCapacityGrams] = useState('1000');
   const [weightGrams, setWeightGrams] = useState('1000');
-  const [location, setLocation] = useState<SpoolLocation>(locations[0] ?? 'Shelf');
+  const [lastDriedAt, setLastDriedAt] = useState('');
+  const [location, setLocation] = useState<SpoolLocation>(defaultLocation);
   const [nozzleTempC, setNozzleTempC] = useState('220');
   const [bedTempC, setBedTempC] = useState('55');
   const [onWishlist, setOnWishlist] = useState(false);
@@ -97,6 +129,8 @@ export function AddSpoolModal({
     setNewBrandInput('');
     setAddingMaterial(false);
     setNewMaterialInput('');
+    setAddingFinish(false);
+    setNewFinishInput('');
     setAddingLocation(false);
     setNewLocationInput('');
 
@@ -106,9 +140,17 @@ export function AddSpoolModal({
       setMaterialCategory(editingSpool.materialCategory);
       setColorName(editingSpool.colorName);
       setColorHex(editingSpool.colorHex);
+      setSecondaryColorHex(editingSpool.secondaryColorHex ?? '#F2A900');
+      setTertiaryColorHex(editingSpool.tertiaryColorHex ?? '#56B4A9');
+      setColorMode(editingSpool.colorMode ?? 'solid');
+      setTransparencyPercent(String(editingSpool.transparencyPercent ?? 0));
+      setFilamentLook(editingSpool.filamentLook ?? (editingSpool.finish === 'silk' ? 'shiny' : 'plain'));
+      setGlitterColorHex(editingSpool.glitterColorHex ?? '#FFFFFF');
+      setPrice(editingSpool.price === undefined ? '' : String(editingSpool.price));
       setFinish(editingSpool.finish);
       setCapacityGrams(String(editingSpool.capacityGrams));
       setWeightGrams(String(editingSpool.weightGrams));
+      setLastDriedAt(editingSpool.lastDriedAt ?? '');
       setLocation(editingSpool.location);
       setNozzleTempC(String(editingSpool.nozzleTempC));
       setBedTempC(String(editingSpool.bedTempC));
@@ -127,9 +169,17 @@ export function AddSpoolModal({
       setMaterialCategory(prefill.materialCategory);
       setColorName(prefill.colorName);
       setColorHex(prefill.colorHex);
+      setSecondaryColorHex(prefill.secondaryColorHex ?? '#F2A900');
+      setTertiaryColorHex(prefill.tertiaryColorHex ?? '#56B4A9');
+      setColorMode(prefill.colorMode ?? 'solid');
+      setTransparencyPercent(String(prefill.transparencyPercent ?? 0));
+      setFilamentLook(prefill.filamentLook ?? (prefill.finish === 'silk' ? 'shiny' : 'plain'));
+      setGlitterColorHex(prefill.glitterColorHex ?? '#FFFFFF');
+      setPrice(prefill.price === undefined ? '' : String(prefill.price));
       setFinish(prefill.finish);
       setCapacityGrams(String(prefill.capacityGrams));
       setWeightGrams(String(prefill.weightGrams));
+      setLastDriedAt('');
       setLocation(prefill.location);
       setNozzleTempC(String(prefill.nozzleTempC));
       setBedTempC(String(prefill.bedTempC));
@@ -143,23 +193,32 @@ export function AddSpoolModal({
       ]);
       setTagSource(prefill.tagSource ?? 'manual');
     } else {
-      setBrand(brands[0] ?? 'Bambu Lab');
-      setMaterial(materials[0] ?? 'PLA Basic');
+      setBrand(brands[0] ?? '');
+      setMaterial(materials[0] ?? '');
       setMaterialCategory(inferMaterialCategory(materials[0] ?? 'PLA Basic'));
       setColorName('');
       setColorHex('#33658A');
+      setSecondaryColorHex('#F2A900');
+      setTertiaryColorHex('#56B4A9');
+      setColorMode('solid');
+      setTransparencyPercent('0');
+      setFilamentLook('shiny');
+      setGlitterColorHex('#FFFFFF');
+      setPrice('');
       setFinish('basic');
       setCapacityGrams('1000');
       setWeightGrams('1000');
-      setLocation(locations[0] ?? 'Shelf');
-      setNozzleTempC('220');
-      setBedTempC('55');
+      setLastDriedAt('');
+      setLocation(locations.includes(defaultLocation) ? defaultLocation : locations[0] ?? 'Shelf');
+      const defaults = materialPrintDefaults[materials[0] ?? ''] ?? DEFAULT_MATERIAL_PRINT_DEFAULTS;
+      setNozzleTempC(String(defaults.nozzleTempC));
+      setBedTempC(String(defaults.bedTempC));
       setOnWishlist(false);
       setRfidUid('');
       setRfidUids([]);
       setTagSource('manual');
     }
-  }, [open, editingSpool, prefill]);
+  }, [open, editingSpool, prefill, defaultLocation]);
 
   useEffect(() => {
     if (!open) return;
@@ -200,6 +259,13 @@ export function AddSpoolModal({
             setMaterialCategory((parsed.materialCategory as MaterialCategory) || inferMaterialCategory(String(parsed.material)));
             setColorName(parsed.colorName ? String(parsed.colorName) : 'Custom Color');
             setColorHex(parsed.colorHex ? String(parsed.colorHex) : '#33658A');
+            setSecondaryColorHex(parsed.secondaryColorHex ? String(parsed.secondaryColorHex) : '#F2A900');
+            setTertiaryColorHex(parsed.tertiaryColorHex ? String(parsed.tertiaryColorHex) : '#56B4A9');
+            setColorMode((parsed.colorMode as FilamentColorMode) || 'solid');
+            setTransparencyPercent(String(Number(parsed.transparencyPercent) || 0));
+            setFilamentLook((parsed.filamentLook as FilamentLook) || ((parsed.finish as FilamentFinish) === 'silk' ? 'shiny' : 'plain'));
+            setGlitterColorHex(parsed.glitterColorHex ? String(parsed.glitterColorHex) : '#FFFFFF');
+            setPrice(parsed.price === undefined ? '' : String(parsed.price));
             setFinish((parsed.finish as FilamentFinish) || 'basic');
             setCapacityGrams(String(Number(parsed.capacityGrams) || 1000));
             setWeightGrams(String(Number(parsed.weightGrams) || 1000));
@@ -220,6 +286,13 @@ export function AddSpoolModal({
         setMaterialCategory(matchedSpool.materialCategory);
         setColorName(matchedSpool.colorName);
         setColorHex(matchedSpool.colorHex);
+        setSecondaryColorHex(matchedSpool.secondaryColorHex ?? '#F2A900');
+        setTertiaryColorHex(matchedSpool.tertiaryColorHex ?? '#56B4A9');
+        setColorMode(matchedSpool.colorMode ?? 'solid');
+        setTransparencyPercent(String(matchedSpool.transparencyPercent ?? 0));
+        setFilamentLook(matchedSpool.filamentLook ?? (matchedSpool.finish === 'silk' ? 'shiny' : 'plain'));
+        setGlitterColorHex(matchedSpool.glitterColorHex ?? '#FFFFFF');
+        setPrice(matchedSpool.price === undefined ? '' : String(matchedSpool.price));
         setFinish(matchedSpool.finish);
         setCapacityGrams(String(matchedSpool.capacityGrams));
         setWeightGrams(String(matchedSpool.weightGrams));
@@ -299,18 +372,26 @@ export function AddSpoolModal({
   }, [open, nfcScanning, spools, uidBindings]);
 
   const brandOptions = useMemo(() => {
-    if (brand && !brands.some((b) => b.toLowerCase() === brand.toLowerCase())) {
+    if (
+      (editingSpool || prefill) &&
+      brand &&
+      !brands.some((b) => b.toLowerCase() === brand.toLowerCase())
+    ) {
       return [...brands, brand];
     }
     return brands;
-  }, [brands, brand]);
+  }, [brands, brand, editingSpool, prefill]);
 
   const materialOptions = useMemo(() => {
-    if (material && !materials.some((m) => m.toLowerCase() === material.toLowerCase())) {
+    if (
+      (editingSpool || prefill) &&
+      material &&
+      !materials.some((m) => m.toLowerCase() === material.toLowerCase())
+    ) {
       return [...materials, material];
     }
     return materials;
-  }, [materials, material]);
+  }, [materials, material, editingSpool, prefill]);
 
   const locationOptions = useMemo(() => {
     if (location && !locations.some((l) => l.toLowerCase() === location.toLowerCase())) {
@@ -348,6 +429,9 @@ export function AddSpoolModal({
     }
     setMaterial(value);
     setMaterialCategory(inferMaterialCategory(value));
+    const defaults = materialPrintDefaults[value] ?? DEFAULT_MATERIAL_PRINT_DEFAULTS;
+    setNozzleTempC(String(defaults.nozzleTempC));
+    setBedTempC(String(defaults.bedTempC));
     setAddingMaterial(false);
   };
 
@@ -357,8 +441,32 @@ export function AddSpoolModal({
     onAddMaterial(trimmed);
     setMaterial(trimmed);
     setMaterialCategory(inferMaterialCategory(trimmed));
+    const defaults = materialPrintDefaults[trimmed] ?? DEFAULT_MATERIAL_PRINT_DEFAULTS;
+    setNozzleTempC(String(defaults.nozzleTempC));
+    setBedTempC(String(defaults.bedTempC));
     setNewMaterialInput('');
     setAddingMaterial(false);
+  };
+
+  const handleFinishSelect = (value: string) => {
+    if (value === ADD_NEW_VALUE) {
+      setAddingFinish(true);
+      setNewFinishInput('');
+      return;
+    }
+    setFinish(value);
+    setAddingFinish(false);
+  };
+
+  const handleConfirmNewFinish = () => {
+    const trimmed = newFinishInput.trim();
+    if (!trimmed) return;
+    const existing = finishes.find((item) => item.toLowerCase() === trimmed.toLowerCase());
+    const selected = existing ?? trimmed;
+    if (!existing) onAddFinish(selected);
+    setFinish(selected);
+    setNewFinishInput('');
+    setAddingFinish(false);
   };
 
   const handleLocationSelect = (value: string) => {
@@ -403,17 +511,36 @@ export function AddSpoolModal({
     if (addingMaterial && newMaterialInput.trim()) onAddMaterial(finalMaterial);
     if (addingLocation && newLocationInput.trim()) onAddLocation(finalLocation);
 
-    const cleanHex = /^#[0-9A-Fa-f]{6}$/.test(colorHex.trim()) ? colorHex.trim() : '#627485';
+    const cleanHex = normalizeHexColor(colorHex);
+    if (!cleanHex) {
+      setError('Enter a valid 3- or 6-digit hex color, such as #33658A.');
+      return;
+    }
+    const cleanOptionalHex = (value: string) =>
+      /^#[0-9A-Fa-f]{6}$/.test(value.trim()) ? value.trim().toUpperCase() : undefined;
+    const parsedPrice = price.trim() === '' ? undefined : Number(price);
+    if (parsedPrice !== undefined && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
+      setError('Enter a valid non-negative spool price.');
+      return;
+    }
     onSave(
       {
         brand: finalBrand,
         material: finalMaterial,
         materialCategory: materialCategory || inferMaterialCategory(finalMaterial),
         colorName: colorName.trim(),
-        colorHex: cleanHex.toUpperCase(),
+        colorHex: cleanHex,
+        secondaryColorHex: cleanOptionalHex(secondaryColorHex),
+        tertiaryColorHex: cleanOptionalHex(tertiaryColorHex),
+        colorMode,
+        transparencyPercent: Math.max(0, Math.min(100, Number(transparencyPercent) || 0)),
+        filamentLook,
+        glitterColorHex: cleanOptionalHex(glitterColorHex),
         finish,
+        price: parsedPrice,
         weightGrams: parsedWeight,
         capacityGrams: parsedCapacity,
+        lastDriedAt: lastDriedAt || undefined,
         location: finalLocation,
         nozzleTempC: Math.max(150, Math.min(350, parseInt(nozzleTempC, 10) || 220)),
         bedTempC: Math.max(0, Math.min(130, parseInt(bedTempC, 10) || 55)),
@@ -477,6 +604,12 @@ export function AddSpoolModal({
           <div className="mb-5 flex items-center gap-3.5 border-b border-[var(--vault-border)] pb-4">
             <FilamentSpoolGraphic
               colorHex={colorHex}
+              secondaryColorHex={secondaryColorHex}
+              tertiaryColorHex={tertiaryColorHex}
+              colorMode={colorMode}
+              transparencyPercent={Number(transparencyPercent) || 0}
+              filamentLook={filamentLook}
+              glitterColorHex={glitterColorHex}
               finish={finish}
               percentRemaining={previewRatio}
               size={56}
@@ -506,6 +639,7 @@ export function AddSpoolModal({
                 onChange={(e) => handleBrandSelect(e.target.value)}
                 className={INPUT_CLASS}
               >
+                <option value="" disabled>Select brand</option>
                 {brandOptions.map((b) => (
                   <option key={b} value={b}>{b}</option>
                 ))}
@@ -561,6 +695,7 @@ export function AddSpoolModal({
                 onChange={(e) => handleMaterialSelect(e.target.value)}
                 className={INPUT_CLASS}
               >
+                <option value="" disabled>Select material</option>
                 {materialOptions.map((m) => (
                   <option key={m} value={m}>{m}</option>
                 ))}
@@ -630,7 +765,7 @@ export function AddSpoolModal({
                 <input
                   type="color"
                   aria-label="Pick swatch color"
-                  value={/^#[0-9A-Fa-f]{6}$/.test(colorHex) ? colorHex : '#627485'}
+                  value={normalizeHexColor(colorHex) ?? '#627485'}
                   onChange={(e) => setColorHex(e.target.value.toUpperCase())}
                   className="h-6 w-6 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
                 />
@@ -639,9 +774,17 @@ export function AddSpoolModal({
                   type="text"
                   value={colorHex}
                   onChange={(e) => setColorHex(e.target.value)}
+                  onBlur={() => {
+                    const normalized = normalizeHexColor(colorHex);
+                    if (normalized) setColorHex(normalized);
+                  }}
+                  aria-describedby="spool-color-hex-hint"
                   className="w-full min-w-0 bg-transparent font-mono text-xs uppercase text-[var(--vault-ink)] focus:outline-none"
                 />
               </div>
+              <p id="spool-color-hex-hint" className="sr-only">
+                Enter a 3- or 6-digit hex color with or without a leading hash.
+              </p>
             </div>
           </div>
 
@@ -650,6 +793,71 @@ export function AddSpoolModal({
             currentHex={/^#[0-9A-Fa-f]{6}$/.test(colorHex) ? colorHex : '#627485'}
             onPickColor={(hex) => setColorHex(hex)}
           />
+
+          <div className="mt-4 rounded-lg border border-[var(--vault-border)] p-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="spool-color-mode" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+                  Color layout
+                </label>
+                <select id="spool-color-mode" value={colorMode} onChange={(e) => setColorMode(e.target.value as FilamentColorMode)} className={INPUT_CLASS}>
+                  <option value="solid">Single color</option>
+                  <option value="dual">Two colors</option>
+                  <option value="triple">Three colors</option>
+                  <option value="gradient">Gradient</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="spool-look" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+                  Filament look
+                </label>
+                <select id="spool-look" value={filamentLook} onChange={(e) => setFilamentLook(e.target.value as FilamentLook)} className={INPUT_CLASS}>
+                  <option value="shiny">Shiny (silk)</option>
+                  <option value="glitter">Glitter</option>
+                  <option value="plain">Plain</option>
+                </select>
+              </div>
+            </div>
+
+            {colorMode !== 'solid' && (
+              <div className={`mt-3 grid gap-3 ${colorMode === 'triple' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                <div>
+                  <label htmlFor="spool-secondary-color" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+                    Second color
+                  </label>
+                  <input id="spool-secondary-color" type="color" value={secondaryColorHex} onChange={(e) => setSecondaryColorHex(e.target.value.toUpperCase())} className="h-10 w-full cursor-pointer rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] p-1" />
+                </div>
+                {colorMode === 'triple' && (
+                  <div>
+                    <label htmlFor="spool-tertiary-color" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+                      Third color
+                    </label>
+                    <input id="spool-tertiary-color" type="color" value={tertiaryColorHex} onChange={(e) => setTertiaryColorHex(e.target.value.toUpperCase())} className="h-10 w-full cursor-pointer rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] p-1" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {filamentLook === 'glitter' && (
+              <div className="mt-3">
+                <label htmlFor="spool-glitter-color" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+                  Glitter fleck color
+                </label>
+                <input id="spool-glitter-color" type="color" value={glitterColorHex} onChange={(e) => setGlitterColorHex(e.target.value.toUpperCase())} className="h-10 w-full cursor-pointer rounded-lg border border-[var(--vault-border-strong)] bg-[var(--vault-surface)] p-1" />
+              </div>
+            )}
+
+            <div className="mt-3">
+              <label htmlFor="spool-transparency" className="flex items-center justify-between text-xs font-medium text-[var(--vault-secondary)]">
+                <span>Transparency</span>
+                <span className="font-mono tabular-nums">{transparencyPercent}% clear</span>
+              </label>
+              <input id="spool-transparency" type="range" min={0} max={100} value={transparencyPercent} onChange={(e) => setTransparencyPercent(e.target.value)} className="mt-2 w-full accent-[var(--vault-highlight)]" />
+              <div className="flex justify-between text-[10px] text-[var(--vault-muted)]">
+                <span>Opaque</span><span>Clear</span>
+              </div>
+            </div>
+          </div>
 
           {/* Filter Group & Finish */}
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -674,14 +882,41 @@ export function AddSpoolModal({
               </label>
               <select
                 id="spool-finish"
-                value={finish}
-                onChange={(e) => setFinish(e.target.value as FilamentFinish)}
+                value={addingFinish ? ADD_NEW_VALUE : finish}
+                onChange={(e) => handleFinishSelect(e.target.value)}
                 className={INPUT_CLASS}
               >
-                {FINISH_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                {finishes.map((item) => (
+                  <option key={item} value={item}>{FINISH_LABELS[item] ?? item}</option>
                 ))}
+                <option value={ADD_NEW_VALUE}>+ Add finish</option>
               </select>
+              {addingFinish && (
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newFinishInput}
+                    onChange={(event) => setNewFinishInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        handleConfirmNewFinish();
+                      }
+                    }}
+                    placeholder="New finish"
+                    autoFocus
+                    className={`${INPUT_CLASS} h-9 flex-1 text-xs`}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleConfirmNewFinish}
+                    disabled={!newFinishInput.trim()}
+                    className={`h-9 shrink-0 rounded-lg bg-[var(--vault-accent)] px-2.5 text-xs font-semibold text-[var(--vault-accent-ink)] disabled:opacity-45 ${FOCUS_RING}`}
+                  >
+                    Add
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -733,6 +968,34 @@ export function AddSpoolModal({
                 <option value={ADD_NEW_VALUE}>+ Add location</option>
               </select>
             </div>
+          </div>
+
+          <div className="mt-3">
+            <label htmlFor="spool-price" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+              Spool price (USD, optional)
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--vault-muted)]">$</span>
+              <input id="spool-price" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" className={`${INPUT_CLASS} pl-7 font-mono tabular-nums`} />
+            </div>
+            {price !== '' && Number(price) >= 0 && (
+              <p className="mt-1 text-[11px] text-[var(--vault-muted)]">
+                About ${(Number(price) * parsedWeight / parsedCapacity).toFixed(2)} of filament remains on this spool.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3">
+            <label htmlFor="spool-last-dried" className="mb-1 block text-xs font-medium text-[var(--vault-secondary)]">
+              Last dried (optional)
+            </label>
+            <input
+              id="spool-last-dried"
+              type="date"
+              value={lastDriedAt}
+              onChange={(e) => setLastDriedAt(e.target.value)}
+              className={INPUT_CLASS}
+            />
           </div>
 
           {addingLocation && (

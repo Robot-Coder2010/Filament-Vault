@@ -8,8 +8,6 @@ import android.nfc.tech.Ndef;
 import android.os.Bundle;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
-import android.content.ComponentName;
-import android.content.pm.PackageManager;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -19,54 +17,6 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
     private static final String TAG = "FilamentVaultNFC";
     private NfcAdapter nfcAdapter;
     private String pendingWritePayload = null;
-
-    private void setLauncherThemeIcon(String mode, String preset) {
-        if (mode == null) mode = "light";
-        if (preset == null) preset = "navy-burgundy";
-
-        String[] allowedPresets = {
-            "navy-burgundy",
-            "ocean-teal",
-            "harbor-amber",
-            "violet-horizon"
-        };
-        boolean knownPreset = false;
-        for (String allowedPreset : allowedPresets) {
-            if (allowedPreset.equals(preset)) {
-                knownPreset = true;
-                break;
-            }
-        }
-        if (!knownPreset) preset = "navy-burgundy";
-
-        String modeSuffix = "dark".equals(mode) ? "dark" : "light";
-        String activeAlias = "Launcher_" +
-            preset.replace("-", "_") + "_" + modeSuffix;
-
-        PackageManager packageManager = getPackageManager();
-        String[] aliasNames = {
-            "Launcher_navy_burgundy_light",
-            "Launcher_navy_burgundy_dark",
-            "Launcher_ocean_teal_light",
-            "Launcher_ocean_teal_dark",
-            "Launcher_harbor_amber_light",
-            "Launcher_harbor_amber_dark",
-            "Launcher_violet_horizon_light",
-            "Launcher_violet_horizon_dark"
-        };
-
-        for (String aliasName : aliasNames) {
-            ComponentName alias = new ComponentName(this, getPackageName() + "." + aliasName);
-            int newState = aliasName.equals(activeAlias)
-                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-            packageManager.setComponentEnabledSetting(
-                alias,
-                newState,
-                PackageManager.DONT_KILL_APP
-            );
-        }
-    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -118,17 +68,7 @@ public class MainActivity extends BridgeActivity implements NfcAdapter.ReaderCal
                     });
                 }
 
-                @JavascriptInterface
-                public void setThemeIcon(String mode, String preset) {
-                    setLauncherThemeIcon(mode, preset);
-                }
             }, "NativeNfcBridge");
-            bridge.getWebView().addJavascriptInterface(new Object() {
-                @JavascriptInterface
-                public void setThemeIcon(String mode, String preset) {
-                    setLauncherThemeIcon(mode, preset);
-                }
-            }, "NativeThemeIconBridge");
         }
     }
 

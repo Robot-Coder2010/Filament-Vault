@@ -79,6 +79,11 @@ export function LogPrintModal({
 
   const validEntries = entries.filter((e) => e.spool && e.grams > 0);
   const totalGrams = validEntries.reduce((sum, e) => sum + e.grams, 0);
+  const totalCost = validEntries.reduce((sum, entry) => {
+    const spool = entry.spool;
+    if (!spool || spool.price === undefined || spool.capacityGrams <= 0) return sum;
+    return sum + spool.price * entry.grams / spool.capacityGrams;
+  }, 0);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,6 +237,12 @@ export function LogPrintModal({
 
                     <FilamentSpoolGraphic
                       colorHex={spool.colorHex}
+                      secondaryColorHex={spool.secondaryColorHex}
+                      tertiaryColorHex={spool.tertiaryColorHex}
+                      colorMode={spool.colorMode}
+                      transparencyPercent={spool.transparencyPercent}
+                      filamentLook={spool.filamentLook}
+                      glitterColorHex={spool.glitterColorHex}
                       finish={spool.finish}
                       percentRemaining={spool.capacityGrams > 0 ? spool.weightGrams / spool.capacityGrams : 0}
                       size={34}
@@ -286,6 +297,11 @@ export function LogPrintModal({
                           <span className={becomesLow ? 'font-medium text-[var(--vault-danger)]' : 'text-[var(--vault-ink)]'}>
                             {spool.weightGrams}g → {after}g
                             {becomesLow ? ' (low)' : ''}
+                            {spool.price !== undefined && spool.capacityGrams > 0 && (
+                              <span className="ml-2 text-[var(--vault-secondary)]">
+                                (${(spool.price * used / spool.capacityGrams).toFixed(2)})
+                              </span>
+                            )}
                           </span>
                         )}
                       </div>
@@ -312,6 +328,11 @@ export function LogPrintModal({
             <p className="font-mono text-sm font-semibold tabular-nums text-[var(--vault-ink)]">
               -{totalGrams}g
             </p>
+            {totalCost > 0 && (
+              <p className="font-mono text-xs tabular-nums text-[var(--vault-danger)]">
+                -${totalCost.toFixed(2)}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   Check,
   Minus,
   Pencil,
@@ -17,6 +19,7 @@ interface SpoolCardProps {
   spool: Spool;
   lowStockThreshold?: number;
   onToggleWishlist: (id: string) => void;
+  onToggleIgnoreLowStock: (id: string) => void;
   onAdjustWeight: (id: string, deltaGrams: number) => void;
   onSetExactWeight: (id: string, weightGrams: number) => void;
   onEdit: (spool: Spool) => void;
@@ -35,10 +38,17 @@ function isVeryLightColor(hex: string): boolean {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.85;
 }
 
+function formatDriedDate(value: string): string {
+  const [year, month, day] = value.split('-').map(Number);
+  if (!year || !month || !day) return value;
+  return new Date(year, month - 1, day).toLocaleDateString();
+}
+
 export function SpoolCard({
   spool,
   lowStockThreshold,
   onToggleWishlist,
+  onToggleIgnoreLowStock,
   onAdjustWeight,
   onSetExactWeight,
   onEdit,
@@ -79,6 +89,12 @@ export function SpoolCard({
       <div className="flex items-start gap-3.5">
         <FilamentSpoolGraphic
           colorHex={spool.colorHex}
+          secondaryColorHex={spool.secondaryColorHex}
+          tertiaryColorHex={spool.tertiaryColorHex}
+          colorMode={spool.colorMode}
+          transparencyPercent={spool.transparencyPercent}
+          filamentLook={spool.filamentLook}
+          glitterColorHex={spool.glitterColorHex}
           finish={spool.finish}
           percentRemaining={ratio}
           size={58}
@@ -131,6 +147,30 @@ export function SpoolCard({
                   fill={spool.onWishlist ? 'currentColor' : 'none'}
                   strokeWidth={2}
                 />
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleIgnoreLowStock(spool.id)}
+                aria-label={
+                  spool.ignoreLowStock
+                    ? `Include ${spool.colorName} in low-stock alerts`
+                    : `Ignore ${spool.colorName} for low-stock alerts`
+                }
+                aria-pressed={Boolean(spool.ignoreLowStock)}
+                title={
+                  spool.ignoreLowStock
+                    ? 'Include in low-stock alerts and count'
+                    : 'Ignore low-stock alerts and count'
+                }
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${FOCUS_RING} ${
+                  spool.ignoreLowStock
+                    ? 'text-[var(--vault-danger)] hover:bg-[var(--vault-danger-soft)]'
+                    : 'text-[var(--vault-muted)] hover:bg-[var(--vault-accent-soft)] hover:text-[var(--vault-ink)]'
+                }`}
+              >
+                {spool.ignoreLowStock
+                  ? <BellOff className="h-4 w-4" />
+                  : <Bell className="h-4 w-4" />}
               </button>
               <button
                 type="button"
@@ -189,10 +229,23 @@ export function SpoolCard({
             </div>
           </div>
 
+          {spool.price !== undefined && spool.capacityGrams > 0 && (
+            <p className="mt-1 text-[11px] font-mono tabular-nums text-[var(--vault-secondary)]">
+              ${(spool.price * spool.weightGrams / spool.capacityGrams).toFixed(2)} left
+              <span className="ml-1 text-[var(--vault-muted)]">of ${spool.price.toFixed(2)}</span>
+            </p>
+          )}
+
           {/* Compact Metadata + Weight Adjust Trigger */}
           <div className="mt-2.5 flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] font-mono tabular-nums text-[var(--vault-muted)]">
               <span>{spool.nozzleTempC}°C / {spool.bedTempC}°C</span>
+              {spool.lastDriedAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>Last dried {formatDriedDate(spool.lastDriedAt)}</span>
+                </>
+              )}
               {((spool.rfidUids?.length ?? 0) > 0 || spool.rfidUid) && (
                 <>
                   <span aria-hidden="true">·</span>

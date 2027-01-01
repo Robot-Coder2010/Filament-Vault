@@ -79,6 +79,7 @@ export const PALETTE_PRESETS: PalettePreset[] = [
 ];
 
 export const PALETTE_STORAGE_KEY = 'filamentvault_palette_v2';
+const CUSTOM_PALETTE_PRESETS_KEY = 'filamentvault_custom_palette_presets_v1';
 
 export const PALETTE_SLOTS: Array<{
   key: keyof ColorPalette;
@@ -471,56 +472,43 @@ export function applyPaletteToDocument(palette: ColorPalette, mode: ThemeMode): 
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    const roundRect = (x: number, y: number, width: number, height: number, radius: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + width - radius, y);
+      ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+      ctx.lineTo(x + width, y + height - radius);
+      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+      ctx.lineTo(x + radius, y + height);
+      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    };
+
     ctx.fillStyle = palette.deep;
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.beginPath();
-    ctx.arc(64, 64, 37, 0, Math.PI * 2);
+    roundRect(4, 4, 120, 120, 28);
+    ctx.fill();
     ctx.fillStyle = palette.vivid;
+    roundRect(23, 24, 82, 80, 14);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(64, 64, 18, 0, Math.PI * 2);
+    ctx.fillStyle = palette.base;
+    roundRect(35, 39, 58, 50, 8);
     ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(64, 46);
-    ctx.lineTo(64, 82);
-    ctx.moveTo(46, 64);
-    ctx.lineTo(82, 64);
-    ctx.strokeStyle = palette.deep;
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    favicon.href = canvas.toDataURL('image/png');
-  }
-
-  const presetKey = getNearestPalettePresetKey(palette);
-  // Native launcher-icon aliases are updated only by explicit preset selection.
-  // Palette and text swatch updates must stay in the WebView to avoid restarting Android.
-}
-
-function getNearestPalettePresetKey(palette: ColorPalette): string {
-  let nearest = 'navy-burgundy';
-  let nearestDistance = Number.POSITIVE_INFINITY;
-
-  for (const preset of PALETTE_PRESETS) {
-    const keys: Array<keyof ColorPalette> = ['base', 'mist', 'mid', 'deep', 'vivid'];
-    const distance = keys.reduce((total, key) => {
-      const a = normalizeHex(palette[key]) ?? '#000000';
-      const b = normalizeHex(preset.palette[key]) ?? '#000000';
-      const parse = (hex: string) => [
-        parseInt(hex.slice(1, 3), 16),
-        parseInt(hex.slice(3, 5), 16),
-        parseInt(hex.slice(5, 7), 16),
-      ];
-      const ar = parse(a);
-      const br = parse(b);
-      return total + ar.reduce((sum, value, index) => sum + (value - br[index]) ** 2, 0);
-    }, 0);
-    if (distance < nearestDistance) {
-      nearestDistance = distance;
-      nearest = preset.id;
+    ctx.fillStyle = palette.mid;
+    ctx.fillRect(39, 50, 50, 6);
+    ctx.fillRect(39, 61, 50, 6);
+    ctx.fillRect(39, 72, 50, 6);
+    const iconUrl = canvas.toDataURL('image/png');
+    favicon.href = iconUrl;
+    let touchIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (!touchIcon) {
+      touchIcon = document.createElement('link');
+      touchIcon.rel = 'apple-touch-icon';
+      document.head.appendChild(touchIcon);
     }
+    touchIcon.href = iconUrl;
   }
-  return nearest;
 }
 
 export function loadSavedPalette(): ColorPalette {
@@ -545,6 +533,50 @@ export function savePalette(palette: ColorPalette): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(PALETTE_STORAGE_KEY, JSON.stringify(palette));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function loadCustomPalettePresets(): PalettePreset[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PALETTE_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item): PalettePreset[] => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+      const preset = item as Partial<PalettePreset>;
+      const palette = preset.palette;
+      if (
+        typeof preset.id !== 'string' ||
+        typeof preset.name !== 'string' ||
+        !preset.name.trim() ||
+        !palette ||
+        typeof palette !== 'object'
+      ) return [];
+      const base = normalizeHex(palette.base ?? '');
+      const mist = normalizeHex(palette.mist ?? '');
+      const mid = normalizeHex(palette.mid ?? '');
+      const deep = normalizeHex(palette.deep ?? '');
+      const vivid = normalizeHex(palette.vivid ?? '');
+      if (!base || !mist || !mid || !deep || !vivid) return [];
+      return [{
+        id: preset.id,
+        name: preset.name.trim(),
+        palette: { base, mist, mid, deep, vivid },
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPalettePresets(presets: PalettePreset[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CUSTOM_PALETTE_PRESETS_KEY, JSON.stringify(presets));
   } catch {
     // Ignore storage quota / privacy mode errors
   }

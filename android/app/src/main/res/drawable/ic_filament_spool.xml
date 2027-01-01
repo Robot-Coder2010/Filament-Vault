@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <!-- Top Flange -->
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M2,1C1.4,1 1,1.4 1,2v3c0,0.6 0.4,1 1,1h20c0.6,0 1,-0.4 1,-1V2c0,-0.6 -0.4,-1 -1,-1H2z"/>
+  <!-- Spool Core / Wound Filament Layers -->
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M3,8h18v2H3V8z M3,11h18v2H3V11z M3,14h18v2H3V14z"/>
+  <!-- Bottom Flange -->
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M2,18c-0.6,0 -1,0.4 -1,1v3c0,0.6 0.4,1 1,1h20c0.6,0 1,-0.4 1,-1v-3c0,-0.6 -0.4,-1 -1,-1H2z"/>
+</vector>

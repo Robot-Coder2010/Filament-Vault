@@ -17,42 +17,12 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
-            android:exported="true" />
-
-        <activity-alias
-            android:name=".Launcher_navy_burgundy_light"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_navy_burgundy_light"
-            android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_navy_burgundy_light_round"
-            android:targetActivity=".MainActivity">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_navy_burgundy_dark" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_navy_burgundy_dark" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_navy_burgundy_dark_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_ocean_teal_light" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_ocean_teal_light" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_ocean_teal_light_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_ocean_teal_dark" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_ocean_teal_dark" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_ocean_teal_dark_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_harbor_amber_light" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_harbor_amber_light" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_harbor_amber_light_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_harbor_amber_dark" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_harbor_amber_dark" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_harbor_amber_dark_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_violet_horizon_light" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_violet_horizon_light" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_violet_horizon_light_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
-        <activity-alias android:name=".Launcher_violet_horizon_dark" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher_violet_horizon_dark" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher_violet_horizon_dark_round" android:targetActivity=".MainActivity">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity-alias>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"
